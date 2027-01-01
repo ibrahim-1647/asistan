@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Araç Asistanı</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-page="drive" data-voice="idle">
+<header>
+  <img src="logo.png" alt="Newsearch" width="44" height="44">
+  <h1>Araç Asistanı<small>Newsearch</small></h1>
+  <button id="conn" class="tie" type="button"><i></i><span><small>OBD2</small><b id="connText">Bağlan</b></span></button>
+  <button id="snd" class="tie" type="button" hidden><i></i><span><small>Araba sesi</small><b id="sndText">Bağlı değil</b></span></button>
+</header>
+<main>
+  <section class="page" id="p-drive" aria-label="Sürüş">
+    <div class="dash">
+      <svg id="dial" viewBox="0 0 320 262" role="img" aria-label="Hız göstergesi">
+        <path class="rail" id="rail"/><path class="fill" id="spArc"/>
+        <g id="ticks"></g>
+        <path class="rail thin" id="rail2"/><path class="rpm" id="rpmArc"/>
+        <g id="needle"><circle cx="160" cy="34" r="11"/></g>
+        <text class="num" id="speed" x="160" y="166">–</text>
+        <text class="unit" x="160" y="192">km/sa</text>
+        <text class="unit rp" id="rpmText" x="160" y="238">– devir</text>
+      </svg>
+      <dl id="reads"></dl>
+    </div>
+    <div class="side">
+      <button type="button" id="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="healthIcon" d=""/></svg><span><b id="healthText"></b><small id="healthMore"></small></span></button>
+      <div class="quick" id="quick"></div>
+      <div id="demo" hidden>
+        <span>Deneme aracı, veriler gerçek değil</span>
+        <button type="button" id="dFault">Arıza çıkar</button><button type="button" id="dHot">Hararet yaptır</button><button type="button" id="dPark">Aracı durdur</button>
+      </div>
+    </div>
+  </section>
+  <section class="page" id="p-faults" aria-label="Arızalar">
+    <h2>Arızalar</h2>
+    <div id="faults"></div>
+    <button type="button" id="rescan" class="wide">Arızalara yeniden bak</button>
+  </section>
+  <section class="page" id="p-talk" aria-label="Sohbet">
+    <div id="log" aria-live="polite"></div>
+    <div class="chips" id="chips"></div>
+    <form id="form">
+      <input id="text" autocomplete="off" enterkeyhint="send" placeholder="Yazarak da sorabilirsin" aria-label="Asistana yaz">
+      <button type="submit" aria-label="Gönder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+    </form>
+  </section>
+  <section class="page" id="p-menu" aria-label="Menü">
+    <h2>Menü</h2>
+    <div id="menu"></div>
+  </section>
+</main>
+<button id="live" type="button" hidden><i aria-hidden="true"><b></b><b></b><b></b><b></b></i><span id="liveText"></span></button>
+<nav aria-label="Bölümler">
+  <button type="button" data-go="drive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 18.5a9 9 0 1 1 13.6 0M12 13l4-4.5"/></svg>Sürüş</button>
+  <button type="button" data-go="faults"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 2.8 19.5h18.4zM12 10v4.5M12 17.2v.1"/></svg>Arızalar<em id="badge" hidden></em></button>
+  <button id="mic" type="button" aria-label="Konuş"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>
+  <button type="button" data-go="talk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H11l-4.5 4v-4H4z"/></svg>Sohbet</button>
+  <button type="button" data-go="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>Menü</button>
+</nav>
+<dialog id="setup" aria-labelledby="suTitle">
+  <div class="track"><i id="suBar"></i></div><span id="suCount"></span>
+  <div id="suPic"></div>
+  <h2 id="suTitle"></h2>
+  <p id="suText"></p>
+  <button type="button" id="suGo" class="go"></button>
+  <p id="suMsg" role="status"></p>
+  <div id="suBox"></div>
+  <div class="foot"><button type="button" id="suBack">Geri</button><button type="button" id="suNext"></button></div>
+</dialog>
+<dialog id="sheet">
+  <h2>OBD2 cihazı</h2>
+  <p id="sheetHelp"></p>
+  <div id="devs"></div>
+  <details id="more" hidden><summary>Diğer Bluetooth cihazları (teyp, kulaklık)</summary><div id="others"></div></details>
+  <button type="button" id="scan" class="go" hidden>Yakındaki cihazları ara</button>
+  <button type="button" id="btSet" hidden>Bluetooth ayarlarını aç</button>
+  <button type="button" id="useDemo">Araçsız dene</button>
+  <button type="button" id="cut" hidden>Bağlantıyı kes</button>
+</dialog>
+<dialog id="car">
+  <h2>Araba sesi ve ekranı</h2>
+  <p>Bu, OBD2 cihazından ayrı bir bağlantıdır. Telefonun sesi arabanın hoparlöründen buradan çıkar.</p>
+  <p id="sndHelp"></p>
+  <button type="button" id="sndSet">Bluetooth ayarlarını aç</button>
+  <h3>Arabaya binince kendiliğinden açıl</h3>
+  <label>Arabanın Bluetooth'u <select id="carBt"></select></label>
+  <p id="carHelp" class="fine"></p>
+  <button type="button" id="overlay" class="go" hidden>Kendiliğinden açılmasına izin ver</button>
+  <button type="button" id="appInfo" hidden>İzin düğmesi gri mi? Uygulama bilgisini aç</button>
+  <button type="button" id="xiaomi" hidden>Xiaomi izinlerini aç</button>
+</dialog>
+<dialog id="hands">
+  <h2>Dokunmadan konuş</h2>
+  <label class="check"><input type="checkbox" id="wakeOpt"> "Hey asistan" deyince dinle</label>
+  <p id="wakeState" class="fine"></p>
+  <label class="check"><input type="checkbox" id="auto"> Cevaptan sonra beni dinlemeye devam et</label>
+</dialog>
+<dialog id="ears">
+  <h2>Dinleme süresi</h2>
+  <p>Konuşmaya başlamanı ne kadar bekleyeyim? Uzun seçersen cümle arasında düşünürken de sözünü daha geç keserim.</p>
+  <div class="pick" id="earList"></div>
+</dialog>
+<dialog id="voice">
+  <h2>Asistanın sesi</h2>
+  <p id="vHelp"></p>
+  <div class="pick two" id="vList"></div>
+  <button type="button" id="vKey" class="go" hidden>Sohbeti ve doğal sesi aç</button>
+  <label>Konuşma hızı <select id="vRate"><option value="0.7">Çok yavaş</option><option value="0.85">Yavaş</option><option value="1">Hızlı</option></select></label>
+  <label>Ses yüksekliği <select id="vLevel"><option value="0">Telefonun ses ayarı</option><option value="1">Yüksek</option><option value="2">En yüksek</option></select></label>
+  <button type="button" id="vTest" class="go">Sesi dene</button>
+  <h3>Ses kaynağı</h3>
+  <div class="pick" id="vKind"></div>
+  <button type="button" id="vMore">Telefonun Türkçe ses paketini aç</button>
+</dialog>
+<dialog id="calls">
+  <h2>Gelen aramalar</h2>
+  <p>Telefon çalınca arayanı söylerim. "Aç" dersen açarım, "meşgule at" dersen kapatırım. "Annemi ara" dersen onayını alıp ararım.</p>
+  <label class="check"><input type="checkbox" id="callOpt"> Aramaları sesle yönet</label>
+  <p id="callState" class="fine"></p>
+  <p class="fine">Telefon izni aramayı açıp kapatmak için, arama kaydı ve rehber izni arayanın adını söylemek için. Numaralar telefondan çıkmaz. WhatsApp aramalarında çalışmaz.</p>
+</dialog>
+<dialog id="info">
+  <h2>Hakkında</h2>
+  <p>Araç Asistanı, Newsearch.</p>
+  <p>Duyduğun sesler gerçek kişilere ait değil, yapay zekâ üretir. Elif ve Emre gibi isimler yalnızca sesleri ayırmak içindir.</p>
+  <p>Söylediklerim yol gösterir, ustanın muayenesinin yerine geçmez.</p>
+  <h3>Kullanılan yazılımlar</h3>
+  <p class="fine">Ses modeli: Supertonic 3, Supertone Inc., OpenRAIL-M lisansı (huggingface.co/Supertone/supertonic-3). Bu lisans sesin yasa dışı işlerde, birini taklit etmekte, aldatmakta, taciz ya da ayrımcılıkta kullanılmasını yasaklar; bu uygulamayı kullanan herkes bu kurallara uyar.</p>
+  <p class="fine">Ses motoru: sherpa-onnx (Apache 2.0) ve ONNX Runtime (MIT). "Hey asistan": Vosk (Apache 2.0), JNA (Apache 2.0). Hava durumu: Open-Meteo.</p>
+</dialog>
+<dialog id="ai">
+  <h2>Her konuda sohbet</h2>
+  <p id="aiState"></p>
+  <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Anahtarı buraya yapıştır" aria-label="Sohbet anahtarı">
+  <button type="button" id="saveKey" class="go">Anahtarı kaydet</button>
+  <button type="button" id="getKey">Ücretsiz Google anahtarı al</button>
+  <label id="modelRow">Zekâ <select id="model"><option value="claude-opus-5-6">En akıllı, daha pahalı</option><option value="claude-haiku-5-5">Ekonomik</option></select></label>
+  <p class="fine">Sohbette söylediklerin, aracın anlık verisi ve aratmak istediğin kişinin adı cevap için anahtarın sahibi olan şirkete gider. Doğal ses açıksa asistanın söyledikleri de Google'a gider. Telefon numaraları ve konumun gitmez. Ücretsiz Google anahtarında Google bu yazıları ürünlerini geliştirmek için kullanabilir, çalışanları okuyabilir. Özel bilgi söyleme.</p>
+</dialog>
+<dialog id="rep">
+  <h2>Deneme raporu</h2>
+  <p>Arabada ne olduğunu bu rapordan anlarız. Bağlanamadıysa da gönder, asıl o zaman işe yarar.</p>
+  <label>Marka <input id="rMake" autocomplete="off" placeholder="Örnek: Fiat"></label>
+  <label>Model ve motor <input id="rModel" autocomplete="off" placeholder="Örnek: Egea 1.3 dizel"></label>
+  <label>Yıl <input id="rYear" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Örnek: 2018"></label>
+  <label>Ne gördün? <textarea id="rNote" rows="3" placeholder="Çalışan ve çalışmayan şeyler. Araç ekranında göründü mü?"></textarea></label>
+  <p class="fine">Raporda şasi numarası, konum, konuştukların, rehberin ve sohbet anahtarın yok. Notuna plaka gibi özel bilgi yazma.</p>
+  <details><summary>Gidecek yazıyı gör</summary><pre id="rText"></pre></details>
+  <p id="rMsg" role="status"></p>
+  <button type="button" id="rSend" class="go">Raporu paylaş</button>
+</dialog>
+<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="brain.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="report.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
+</body>
+</html>

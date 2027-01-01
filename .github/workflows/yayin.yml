@@ -1,0 +1,30 @@
+# site/ klasörünü Türkçe ses tanıma dosyasıyla birlikte gh-pages dalına koyar; GitHub Pages oradan yayınlar.
+name: Yayın
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: write }
+concurrency: { group: yayin }
+jobs:
+  yayin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Türkçe ses tanıma dosyası (Vosk, Apache 2.0)
+        run: |
+          curl -fsSL --retry 3 -o tr.zip https://alphacephei.com/vosk/models/vosk-model-small-tr-0.3.zip
+          sha256sum tr.zip
+          mkdir -p ac site/ses-tanima && unzip -q tr.zip -d ac && mv ac/* ac/model && find ac/model -type f | head -40
+          tar czf site/ses-tanima/tr.tar.gz -C ac model && ls -l site/ses-tanima
+      - name: Dene
+        run: |
+          npm i --no-save --silent playwright && npx playwright install --with-deps chromium > /dev/null
+          node deneme/tarayici.deneme.js site & a=$!
+          node deneme/mikrofon.deneme.js site & b=$!
+          wait $a && wait $b
+      - name: Yayınla
+        run: |
+          cd site && git init -q -b gh-pages && git add -A
+          git -c user.name=yayin -c user.email=yayin@users.noreply.github.com commit -qm "Yayın ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages

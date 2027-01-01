@@ -1,0 +1,240 @@
+// Türkçe komut anlama ve cevap. Girdi: söylenen cümle. Çıktı: {say, act?} (act: telefonun yapacağı iş)
+(function (g) {
+  const MAP = { ç: 'c', ğ: 'g', ı: 'i', ö: 'o', ş: 's', ü: 'u', â: 'a', î: 'i', û: 'u' };
+  const plain = s => s.toLocaleLowerCase('tr').replace(/['’]/g, ' ').replace(/[çğıöşüâîû]/g, c => MAP[c]).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const ONES = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
+  const TENS = { on: 10, yirmi: 20, otuz: 30, kirk: 40 };
+  // Gelen aramada söylenen: aç mı, meşgule at mı? "Açma" ile "aç" karışmasın.
+  function callIntent(text) {
+    const p = plain(text);
+    if (/\b(mesgul\w*|reddet\w*|red\b|acma\w*|kapat\w*|hayir|istemiyorum|bakma\w*|cevaplama|yanitlama|sonra|sustur|simdi degil|musait degil\w*)/.test(p)) return 'reject';
+    if (/\b(ac|acar misin|acalim|aciyorum|acabilirsin|cevapla|yanitla|bagla|kabul( et)?|evet|olur|tamam|alo|konusayim|konusacagim)\b/.test(p)) return 'answer';
+    return null;
+  }
+  function number(p) {
+    const d = /\b(\d{1,3})\b/.exec(p);
+    if (d) return +d[1];
+    const m = /\b(on|yirmi|otuz|kirk) ?(bir|iki|uc|dort|bes|alti|yedi|sekiz|dokuz)?\b/.exec(p);
+    return m ? TENS[m[1]] + (m[2] ? ONES[m[2]] : 0) : null;
+  }
+  const r0 = Math.round;
+
+  // Dış sıcaklığa göre tasarruflu klima önerisi.
+  function climate(out, coolant, rain) {
+    let a;
+    if (out >= 30) a = { set: 24, text: 'Önce camları bir dakika açıp sıcak havayı at. Sonra klimayı 24 dereceye al ve iç hava dolaşımını aç.' };
+    else if (out >= 25) a = { set: 23, text: 'Klimayı 23 dereceye al, düşük fan yeter.' };
+    else if (out >= 18) a = { set: null, text: 'Klimaya gerek yok. Kompresörü kapat, sadece havalandırma yeter, yakıttan tasarruf edersin.' };
+    else if (out >= 8) a = { set: 21, text: 'Kaloriferi 21 dereceye al, klima kompresörünü kapalı tut.' };
+    else a = { set: 21, text: 'Kaloriferi 21 dereceye al.' + (coolant < 60 ? ' Motor daha ısınmadı, birkaç dakika bekle.' : '') };
+    if (rain && out < 25) a.text += ' Cam buğulanırsa klimayı kısa süre açıp ön cama ver.';
+    return a;
+  }
+
+  // ctx: {car, weather(): Promise<{temp, rain, src}|null>, connected(): bool}
+  class Brain {
+    constructor(ctx) { this.ctx = ctx; this.last = ''; this.ask = null; this.topic = null; }
+    // Yapay zekâya gitmeden, anında ve internetsiz yapılacak kısa komutlar.
+    quick(text) {
+      const p = plain(text);
+      if (this.ask || !p) return true;
+      if (/^(sus|dur|yeter|tamam|kapat|sessiz ol|gorusuruz|konusmayi bitir)$/.test(p)) return true;
+      if (/tekrar (et|soyle)|bir daha soyle/.test(p)) return true;
+      if (/\b(ariza|hata)\w*\b.*\b(sil|temizle)/.test(p)) return true; // silme onayı hep burada kalır
+      return p.split(' ').length <= 3 && /^(muzi|sarki|ses|sonraki|onceki|siradaki|gec$)/.test(p) && /\b(ac|kapat|durdur|kis|gec|sarki|parca|devam)\b/.test(p);
+    }
+    async reply(text) {
+      const r = await this.think(plain(text), text);
+      if (r.say && !r.keep) this.last = r.say;
+      return r;
+    }
+    async think(p, text) {
+      const { car } = this.ctx, has = re => re.test(p);
+      const val = (k, f) => {
+        if (!this.ctx.connected()) return { say: 'Şu an araca bağlı değilim. Önce OBD2 cihazına bağlan.' };
+        const v = car.get(k);
+        return { say: v !== undefined ? f(v) : car.lacks(k) ? 'Bu araç bu bilgiyi OBD2 üzerinden vermiyor. Aracın kendi göstergesine bakman gerekiyor.' : 'Bu bilgi şu an gelmedi, birazdan tekrar sor.' };
+      };
+      if (!p) return { say: 'Seni duyamadım, tekrar söyler misin?', keep: true };
+
+      if (this.ask) {
+        const ask = this.ask; this.ask = null;
+        if (has(/\b(evet|onayliyorum|tamam|olur|sil|ara|baslat)\b/) && !has(/\b(hayir|iptal|silme|arama|vazgec\w*)\b/)) return ask();
+        if (has(/\b(hayir|iptal|vazgec\w*|silme|arama|yok|istemiyorum)\b/)) return { say: 'Tamam, iptal ettim.' };
+      }
+      if (has(/^(sus|dur|yeter|tamam|kapat|sessiz ol|gorusuruz|konusmayi bitir)$/)) return { say: '', end: true };
+      if (has(/tekrar (et|soyle)|bir daha soyle|ne dedin/)) return { say: this.last || 'Henüz bir şey söylemedim.', keep: true };
+
+      // Arıza ve bakım
+      if (has(/\b(ariza|hata|check|motor isig|motor lamba)/) && has(/\b(sil|temizle|sondur)/)) return this.clear();
+      if (car.faults.length && has(/\bneden|\bniye|\bnicin|sebeb|sebep|kaynakli|yuzunden/) && (this.topic === 'faults' || has(/ariza|hata|isig|lamba/))) return this.why();
+      if (car.faults.length && has(/belirti|ne olur|nasil anlarim|ne yapar/) && (this.topic === 'faults' || has(/ariza|hata/))) return this.signs();
+      const t = this.subject(p, text);
+      if (t) return t;
+      if (has(/\b(ariza|hata|check|motor isig|motor lamba)/)) {
+        return this.faults();
+      }
+      if (has(/devam ed|surebilir mi|yola cik|ne yapmali|ne yapayim|ciddi mi|tehlikeli mi/) && (this.topic === 'faults' || car.faults.length)) return this.advice();
+      if (has(/\bbakim|servise git/)) return this.maintenance();
+      if (has(/(telefon|arama|cagri)\w* (ac|cevapla|yanitla|reddet|kapat|mesgul)|mesgule at/)) return { say: 'Şu an çalan bir telefon yok. Telefon çalınca aç ya da meşgule at demen yeter.' };
+
+      // Araç donanımı: ek modül bağlanana kadar yapmış gibi davranma
+      if (has(/\bcam(i|lar|lari|larin|imi|larimi)?\b/) && has(/\b(ac|kapa|kapat|indir|kaldir|arala)/))
+        return { say: 'Camları ben kontrol edemiyorum, çünkü bu araçta cam modülü bağlı değil. Kapı düğmesinden sen yapmalısın.' };
+      if (has(/(motor|arac|araba|kontak|kontag)\w* (calistir|durdur|kapat|sondur|stop|start|ac\b)|start ?stop|^(start|stop)$|marsa bas/))
+        return { say: 'Motoru ben çalıştırıp durduramam, bunun için araca uzaktan çalıştırma modülü takılması gerekir. Hareket halindeyken motoru durdurmayı zaten hiç yapmam.' };
+      if (has(/\bklima|kalorifer|\bderece (olsun|yap)|usudum|usuyorum|sicakladim|terledim|cok sicak|cok soguk/)) return this.ac(p);
+
+      // Telefon işleri
+      if (has(/\bses(i|ini)? ?\w* ?(ac|yukselt|artir)|daha yuksek/)) return { say: 'Sesi açtım.', act: { type: 'volume', dir: 1 } };
+      if (has(/\bses(i|ini)? ?\w* ?(kis|azalt|dusur)/)) return { say: 'Sesi kıstım.', act: { type: 'volume', dir: -1 } };
+      if (has(/(sonraki|siradaki|baska) (sarki|parca|muzik)|sarkiyi (gec|degistir)|^(gec|sonraki)$/)) return { say: '', act: { type: 'media', do: 'next' } };
+      if (has(/(onceki) (sarki|parca)|basa sar/)) return { say: '', act: { type: 'media', do: 'prev' } };
+      if (has(/(muzi|sarki|parca)\w* (kapat|durdur|kes|duraklat)/)) return { say: '', act: { type: 'media', do: 'pause' } };
+      if (has(/^(bana )?(bir )?(biraz )?(muzik|sarki|muzigi)( bir sey)? (ac|cal|baslat|devam)/)) return { say: '', act: { type: 'media', do: 'play' } };
+      const who = person(text.trim().replace(/[.!?]+$/, ''));
+      if (who) return { say: '', act: { type: 'dial', q: who } };
+      let m = /^(.+?) (?:şarkısını |müziğini |parçasını )?(?:çal|dinlet)$/i.exec(text.trim().replace(/[.!?]+$/, ''));
+      if (m) return { say: m[1] + ' açıyorum.', act: { type: 'playSearch', q: m[1] } };
+      m = /en yakin (.+?)(?: nerede| nereye| bul| goster| git\w*| gotur\w*|$)/.exec(p);
+      if (m) return { say: 'En yakın yerleri haritada açıyorum.', act: { type: 'mapSearch', q: nearest(m[1]) } };
+      const dest = destination(text.trim().replace(/[.!?]+$/, ''));
+      if (dest) return { say: dest + ' için yol tarifi açıyorum.', act: { type: 'navigate', q: dest } };
+
+      // Canlı veriler
+      if (has(/\b(hararet|motor\w* sicaklig|su sicaklig|motor kac derece|motor isindi)/)) return val('coolant', v => `Motor sıcaklığı ${r0(v)} derece. ` + (v >= 112 ? 'Bu çok yüksek, hemen güvenli bir yerde dur.' : v >= 106 ? 'Biraz yüksek, dikkat et.' : v < 60 ? 'Motor daha ısınmadı.' : 'Normal.'));
+      if (has(/\byag\w* sicaklig/)) return val('oil', v => `Motor yağı ${r0(v)} derece.`);
+      if (has(/\bhava|disari\w*|yagmur/)) return this.weather();
+      if (has(/\b(hiz|kacla gid)/)) return val('speed', v => `Hızın saatte ${r0(v)} kilometre.`);
+      if (has(/\bdevir|\bdevri/)) return val('rpm', v => `Motor devri ${r0(v / 50) * 50}.`);
+      if (has(/\b(yakit|benzin|mazot|depo)/)) return val('fuel', v => `Depoda yüzde ${r0(v)} yakıt var.` + (v < 15 ? ' Yakında yakıt alman iyi olur.' : ''));
+      if (has(/\b(aku|voltaj|sarj)/)) return val('volt', v => `Voltaj ${voltText(v)}. ` + (car.get('rpm') > 600 ? (v >= 13 ? 'Şarj sistemi iyi görünüyor.' : v >= 12.3 ? 'Yeni araçlarda normal olabilir, takip ediyorum.' : 'Bu düşük, şarj dinamosuna baktır.') : (v >= 12.2 ? 'Akü iyi görünüyor.' : 'Akü zayıf, kontrol ettir.')));
+      if (has(/durum|nasil|ozet|rapor|her sey yolunda/) && has(/arac|araba|durum|ozet|rapor|yolunda/)) return this.summary();
+
+      if (has(/saat kac/)) { const d = new Date(); return { say: `Saat ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}.` }; }
+      if (has(/tesekkur|sag ?ol|eyvallah/)) return { say: 'Rica ederim, iyi yolculuklar.' };
+      if (has(/nasilsin|naber/)) return { say: 'İyiyim, gözüm araçta. Sen yola bak, bana sor.' };
+      if (has(/merhaba|selam|gunaydin|iyi aksamlar|\basistan\b/)) return { say: 'Buyur, seni dinliyorum.' };
+      if (has(/yardim|neler yap|ne yapabil|komutlar/)) return { say: 'Arabada gördüğün ışığı, duyduğun sesi, arızaları ve bakımı sorabilirsin. Müzik aç, sesi kıs, eve git, annemi ara diyebilirsin. Telefon çalınca da aç ya da meşgule at demen yeter.' };
+      return { say: 'Bunu anlayamadım. Arabadaki sesi, ışığı ya da sorunu anlatırsan yardımcı olurum.', keep: true, unknown: true };
+    }
+
+    // İnternetsiz araç bilgisi: konuyu bulur, aracın canlı verisi ve arıza kaydıyla birleştirir, devam sorularını aynı konudan cevaplar.
+    subject(p) {
+      const { car } = this.ctx, on = this.ctx.connected(), was = this.topic && this.topic.id ? this.topic : null, has = re => re.test(p);
+      // Komut, sayı ve genel durum soruları burada değil.
+      if (has(/\b(cam|muzi|sarki|radyo)\w* (ac|kapat|cal)\b|en yakin|yol tarifi|\bklima\w* (ac|kapat|kac)\b|derece (olsun|yap)|(hararet|sicaklig|aku|voltaj|yakit|benzin|depo|devir|hiz)\w* (kac|ne kadar|nasil|durum)|^(hararet|voltaj|aku|yakit)$/) && !has(/yapiyor|lamba|isi[gk]|ikaz/)) return null;
+      const t = findTopic(p), short = p.split(' ').length <= 6;
+      if (was && short && (!t || t === was || t.id === 'sanayi')) {
+        if (t && t.id === 'sanayi') return { say: `${t.ne} ${t.yap}` };
+        if (has(/ne yap|nasil (coz|gec|duzel|yap)|cozum|yapmam lazim|yapmaliyim/)) return { say: was.yap };
+        if (has(/devam|surebilir|sureyim|gidebilir|gideyim|yola|tehlike|ciddi|sorun olur|zarar/) && was.git) return { say: was.git };
+        if (has(/^(peki )?(neden|niye|nicin|niçin|sebebi|nedeni)|neden (olur|oluyor)|bu ne demek/)) return { say: was.ne };
+      }
+      if (!t) return null;
+      this.topic = t;
+      const pre = [];
+      const hit = on && t.kod && car.faults.find(c => t.kod.test(c));
+      if (hit) { const f = dtcInfo(hit); pre.push(`Araçta bununla ilgili bir kayıt da var, kodu ${hit}: ${f.text}.`); }
+      else if (on && car.scanned && t.kod && !car.faults.length) pre.push('Araçta bununla ilgili kayıtlı arıza yok.');
+      const c = on ? car.get('coolant') : undefined, v = on ? car.get('volt') : undefined;
+      if (/^(hararet|sukaybi|kalorifer)$/.test(t.id) && c !== undefined) pre.push(`Şu an motor ${r0(c)} derece, ${c >= 112 ? 'bu çok yüksek, hemen güvenli bir yerde dur' : c >= 106 ? 'bu yüksek' : c < 60 ? 'daha ısınmamış' : 'bu normal'}.`);
+      if (/^(akulamba|akuomru|calismiyor)$/.test(t.id) && v !== undefined) pre.push(`Şu an voltaj ${voltText(v)}${car.get('rpm') > 600 && v < 12.8 ? ', motor çalışırken bu düşük' : ''}.`);
+      return { say: [...pre, t.ne, t.yap].join(' ') };
+    }
+
+    faults() {
+      const { car } = this.ctx;
+      if (!this.ctx.connected()) return { say: 'Arızalara bakmam için önce OBD2 cihazına bağlanmam gerekiyor.' };
+      if (!car.scanned) return { say: 'Arıza kodlarını henüz okuyamadım. Birazdan tekrar sor.' };
+      this.topic = 'faults';
+      const f = car.faults;
+      if (!f.length) return { say: 'Motorda kayıtlı arıza yok.' + (car.pending.length ? ` Ama kesinleşmemiş bir şüphe var: ${dtcInfo(car.pending[0]).text}. Takip ediyorum.` : '') };
+      return { say: faultSpeech(f) };
+    }
+    top() { return this.ctx.car.faults.map(dtcInfo).sort((a, b) => b.level - a.level)[0]; }
+    why() {
+      const f = this.top(); this.topic = 'faults';
+      return { say: f.why ? `${upper(f.text)}. Bunun en sık nedenleri şunlar: ${f.why}. Hangisi olduğu ölçülmeden belli olmaz, önce ucuz ve kolay olandan, yani soket ve kablodan başlansın.` : `${upper(f.text)}. Bu kodun nedeni markaya göre değişir. Servise ${f.code} kodunu söyle.` };
+    }
+    signs() {
+      const f = this.top(); this.topic = 'faults';
+      return { say: f.signs ? `Bu arızada şunları fark edebilirsin: ${f.signs}. ${f.advice}` : `Bu kod için belirti bilgim yok. ${f.advice}` };
+    }
+    advice() {
+      const f = this.ctx.car.faults.map(dtcInfo).sort((a, b) => b.level - a.level)[0];
+      if (!f) return { say: 'Kayıtlı arıza yok, normal kullanabilirsin.' };
+      return { say: (f.level === 3 ? 'Devam etme. ' : f.level === 2 ? 'Yavaş ve dikkatli kullan, en kısa sürede servise götür. ' : 'Acil değil, gidebilirsin ama ihmal etme. ') + f.advice };
+    }
+    clear() {
+      if (!this.ctx.connected()) return { say: 'Araca bağlı değilim, arıza silemem.' };
+      if (!this.ctx.car.faults.length) return { say: 'Silinecek kayıtlı arıza yok.' };
+      this.ask = async () => {
+        try {
+          const left = await this.ctx.car.clear();
+          return { say: left.length ? 'Sildim ama arıza hemen geri geldi. Sorun sürüyor, servise götür.' : 'Arıza kayıtlarını sildim. Sorun çözülmediyse ışık tekrar yanar.' };
+        } catch (e) { return { say: e.message }; }
+      };
+      return { say: 'Arıza kaydını silmek sorunu çözmez, servisin işine yarayacak bilgiyi de siler. Yine de sileyim mi?', listen: true };
+    }
+    maintenance() {
+      const f = this.ctx.car.faults;
+      if (this.ctx.connected() && f.length) return { say: `Evet, bakım gerekiyor. ${faultSpeech(f)}` };
+      return { say: (this.ctx.connected() ? 'Kayıtlı arıza yok. ' : 'Araca bağlı değilim, arızalara bakamadım. ') + 'Yağ değişim zamanını araçtan okuyamıyorum, bakım kitapçığındaki kilometreye göre yaptır.' };
+    }
+    async weather() {
+      const w = await this.ctx.weather();
+      if (!w) return { say: 'Hava durumunu alamadım. İnternet ve konum iznini kontrol et.' };
+      return { say: `Dışarısı ${r0(w.temp)} derece${w.rain ? ' ve yağış var, takip mesafeni artır' : ''}.` };
+    }
+    async ac(p) {
+      const w = await this.ctx.weather(), want = number(p);
+      const cmd = /\b(ac|kapa|kapat|calistir|yap|ayarla|olsun|getir)\b/.test(p) && !/\bkac\b/.test(p);
+      const pre = cmd ? 'Klimaya ben basamıyorum, bu araçta klima modülü bağlı değil. ' : '';
+      if (!w) return { say: pre + 'Dışarıdaki sıcaklığı alamadım, genelde yazın 23, kışın 21 derece hem rahat hem tasarrufludur.' };
+      const a = climate(w.temp, this.ctx.car.get('coolant'), w.rain);
+      let far = '';
+      if (want && a.set && w.temp >= 25) far = want >= a.set + 3 ? `${want} derece seni serinletmez. ` : want <= a.set - 3 ? `${want} derece fazla yakıt harcar. ` : '';
+      else if (want && a.set && want >= a.set + 3) far = `${want} derece fazla sıcak olur, uykunu getirebilir. `;
+      return { say: `${pre}Dışarısı ${r0(w.temp)} derece. ${far}${a.text}` };
+    }
+    summary() {
+      if (!this.ctx.connected()) return { say: 'Araca bağlı değilim. Bağlanınca durumunu söylerim.' };
+      const { car } = this.ctx, s = [], c = car.get('coolant'), v = car.get('volt'), f = car.get('fuel');
+      s.push(!car.scanned ? 'Arızaları henüz okuyamadım.' : car.faults.length ? `${car.faults.length} arıza var: ${car.faults.map(x => dtcInfo(x).text).slice(0, 2).join(', ')}.` : 'Kayıtlı arıza yok.');
+      if (c !== undefined) s.push(`Motor ${r0(c)} derece.`);
+      if (v !== undefined) s.push(`Voltaj ${voltText(v)}.`);
+      if (f !== undefined) s.push(`Yakıt yüzde ${r0(f)}.`);
+      this.topic = 'faults';
+      return { say: s.join(' ') };
+    }
+  }
+  function faultSpeech(codes) {
+    const l = codes.map(dtcInfo).sort((a, b) => b.level - a.level), f = l[0];
+    return (l.length > 1 ? `${l.length} arıza var. En önemlisi: ` : 'Bir arıza var: ') + `${f.text}. ${f.why && f.level < 3 ? `En sık nedenleri: ${f.why}. ` : ''}${f.advice}`;
+  }
+  const upper = s => s[0].toLocaleUpperCase('tr') + s.slice(1);
+  // "Ahmet'i ara", "annemi ara": aranacak adın olası yazılışları, en olasıdan başlayarak
+  function person(t) {
+    const m = /^(?:telefonla |bana )?(.+?) (?:ara|arar mısın|arasana|telefon et)$/i.exec(t);
+    if (!m || /harita|internet|google|yakın|benzin|servis|numara/i.test(m[1]) || m[1].split(' ').length > 4) return null;
+    const w = m[1].trim(), bare = w.replace(/['’][a-zçğıöşü]+$/i, '');
+    if (bare !== w) return [bare];
+    return [...new Set([w.replace(/(y|n)[ıiuü]$/i, ''), w.replace(/[ıiuüae]$/i, ''), w])].filter(x => x.length > 1).sort((a, b) => b.length - a.length).filter(x => x !== w).concat(w);
+  }
+  function nearest(x) {
+    if (/benzin|akaryakit|petrol|mazot/.test(x)) return 'benzin istasyonu';
+    if (/servis|tamirci|usta/.test(x)) return 'oto servis';
+    if (/otopark/.test(x)) return 'otopark';
+    if (/sarj/.test(x)) return 'şarj istasyonu';
+    return x;
+  }
+  function destination(t) {
+    const l = t.toLocaleLowerCase('tr');
+    if (/^(beni )?eve (git|götür|gidelim|gidiyoruz|yol tarifi)/.test(l)) return 'Ev';
+    if (/^(beni )?işe (git|götür|gidelim|gidiyoruz|yol tarifi)/.test(l)) return 'İş';
+    const m = /^(?:beni )?(.+?)['’]?(?:y|n)?(?:a|e) (?:git|götür|gidelim|gidiyoruz|yol tarifi|navigasyon)/i.exec(t);
+    return m && m[1].length > 2 ? m[1].trim() : null;
+  }
+  Object.assign(g, { Brain, faultSpeech, climateAdvice: climate, callIntent, plainTr: plain });
+})(typeof window !== 'undefined' ? window : globalThis);
