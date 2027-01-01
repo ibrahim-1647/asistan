@@ -119,10 +119,10 @@
 
   // Konuşma sırası: aynı anda tek cümle. Acil uyarı sıradakileri keser.
   let queue = [], talking = false;
-  function say(t, urgent) {
+  function say(t, urgent, own) {
     if (!t) return Promise.resolve();
     write('it', t);
-    return voice(t, urgent);
+    return voice(t, urgent, false, own);
   }
   // Doğal ses kullanılamazsa aynı cümleyi telefonun sesi söyler. Acil uyarı internet beklemez.
   // Ses kaynağı: local (telefonun içinde, anahtarsız), google (internetli, anahtarla), phone (telefonun kendi sesi)
@@ -130,14 +130,15 @@
   let source = 'phone', person = 0, localState = { kind: '', text: '' };
   const natural = new Natural({ key: () => chat.key, out: Phone.pcm, store });
   async function utter(q) {
-    if (!q.urgent && !q.keep && natural.ready && await natural.speak(q.t, q.keep)) return;
+    // Gelen mesajın ve kişi adlarının sesi telefondan çıkmasın: internetli ses kullanılmaz.
+    if (!q.urgent && !q.keep && !q.own && natural.ready && await natural.speak(q.t, q.keep)) return;
     if (!q.off) await Phone.speak(source === 'local' ? sayable(q.t) : q.t);
   }
-  function voice(t, urgent, keep) {
+  function voice(t, urgent, keep, own) {
     if (inCall && !urgent) return Promise.resolve(); // telefon görüşmesinin arasına girme
     if (listening) stopMic();
     if (urgent) { queue.forEach(q => q.r()); queue = []; if (talking) hushNow(); }
-    return new Promise(r => { queue.push({ t, r, urgent, keep }); pump(); });
+    return new Promise(r => { queue.push({ t, r, urgent, keep, own }); pump(); });
   }
   async function pump() {
     if (talking) return; talking = true; mood(); carScreen(true);
@@ -165,7 +166,8 @@
     faults(list, fresh) {
       if (real && !demo) log.seen(list);
       paintFaults();
-      if (!fresh.length) return;
+      if (!fresh.length) { greet(); return; }
+      hiAt = Date.now();
       const t = faultSpeech(fresh), top = Math.max(...fresh.map(c => dtcInfo(c).level));
       Phone.notify('Araçta arıza: ' + fresh.join(', '), t, top === 3);
       say(t, top === 3);
@@ -190,7 +192,70 @@
     const net = Date.now() - skyAt < 3600000 ? sky : null;
     return own !== undefined ? { temp: own, rain: !!(net && net.rain) } : net;
   }
-  const brain = new Brain({ car, connected: () => state === 'connected', weather, setVoice: askVoice, log, road });
+  const brain = new Brain({ car, connected: () => state === 'connected', weather, setVoice: askVoice, log, road, me: { peek: p => me.peek(p), talk: (p, t) => me.talk(p, t) }, help: { peek: p => help.peek(p), talk: p => help.talk(p), engel: id => help.engel(id) } });
+  // Yönlendirme: her özelliğin nasıl kullanıldığı, neyin eksik olduğu ve hangi ayarın açılacağı.
+  const show = id => () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $(id).showModal(); };
+  const help = new Yardim({
+    can: { wake: !!Phone.wake, read: !!Phone.messages, calls: !!Phone.calls, car: !!Phone.setCar, key: !!Phone.native, act: !!Phone.native, voice: !!Phone.localVoice, setup: !!Phone.messageSetup, onego: !Phone.ios },
+    connected: () => state === 'connected' || state === 'connecting', perm: k => Phone.perms ? Phone.perms()[k] : undefined, ask: k => Phone.act({ type: 'permission', q: k }),
+    wake: () => !wakeOn ? 'off' : wakeBad ? 'bad' : 'on', msg: () => !store.get('msgs') ? 'off' : canMail() ? 'on' : 'perm', calls: () => store.get('calls') === true,
+    car: () => { const a = Phone.about(); return !!a.car && a.overlay !== false; }, key: () => !!chat.key,
+    sheet: () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('conn').onclick(); }, hands: () => { handsUi(); show('hands')(); }, msgs: () => { if (Phone.messageSetup && store.get('msgs') === true) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); Phone.messageSetup(); return; } msgUi(); show('msgs')(); }, callBox: () => { callUi(); show('calls')(); }, carBox: () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('snd').onclick(); }, aiBox: show('ai')
+  });
+  // Kullanıcıyı tanıma: tanıtım, seyrek sorular, öğretilen sözler, notlar. Hepsi telefonda kalır.
+  const me = new Tanis({
+    help, get: k => store.get(k), set: (k, v) => store.set(k, v), connected: () => state === 'connected', chat: () => !!(chat && chat.ready), yol: p => road.peek(p),
+    form: () => store.get('form'), setForm: v => store.set('form', { ...(store.get('form') || {}), ...v }),
+    tune(k, n) {
+      if (!Phone.voice || !Phone.native) return null;
+      if (k === 'kulak') { const L = ['short', 'mid', 'long'], i = L.indexOf(ear) + n; if (!L[i]) return n > 0 ? 'Zaten en uzun süre dinliyorum.' : 'Zaten en kısa ayardayım.'; ear = L[i]; store.set('ear', ear); if (Phone.patience) Phone.patience(EARS[ear][2]); return n > 0 ? 'Tamam, seni daha uzun dinleyeceğim.' : 'Tamam, daha kısa dinleyeceğim.'; }
+      const s = $(k === 'hiz' ? 'vRate' : 'vLevel'), i = s.selectedIndex + n;
+      if (!s.options[i]) return k === 'hiz' ? (n > 0 ? 'En hızlı ayardayım.' : 'En yavaş ayardayım.') : n > 0 ? 'En yüksek ayardayım. Arabanın ya da telefonun sesini de açabilirsin.' : 'Ayarım zaten en düşükte. Telefonun sesini kısabilirsin.';
+      s.selectedIndex = i; s.onchange(); return k === 'hiz' ? (n > 0 ? 'Tamam, artık daha hızlı konuşuyorum.' : 'Tamam, artık daha yavaş konuşuyorum.') : n > 0 ? 'Tamam, daha yüksek konuşuyorum.' : 'Tamam, daha kısık konuşuyorum.';
+    }
+  });
+  // Yalnızca araç dururken. Araca bağlı değilken sürülüp sürülmediği bilinemez: arabada sayılıyorsa sorma.
+  const still = () => state === 'connected' ? car.get('speed') === 0 : !inCar;
+  let heardAt = Date.now();
+  async function meSay(r) { if (!r) return; const f = me.flow; await say(r.say); if (r.listen && me.flow === f && f && micOk) startMic(); }
+  setInterval(() => {
+    if (!Phone.native || document.hidden || !store.get('kurulum') || (guide && guide.open) || document.querySelector('dialog[open]')) return;
+    if (!still() || busy || talking || listening || inCall || ringing || mail.busy || mail.queue.length || brain.ask || road.flow || hearing || Date.now() - heardAt < 20000) return;
+    meSay(me.soru());
+  }, 10000);
+  // Araca bağlanınca seçilen ilk söz, en çok yarım saatte bir.
+  let hiAt = 0;
+  async function greet() {
+    const k = me.d.acilis; if (demo || Date.now() - hiAt < 1800000) return; hiAt = Date.now();
+    if (k === 'ariza') say((me.ad ? `Merhaba ${me.ad}. ` : '') + (car.faults.length ? 'Kayıtlı arıza: ' + car.faults.map(c => dtcInfo(c).text).join(', ') + '.' : 'Kayıtlı arıza yok, iyi yolculuklar.'));
+    else if (k === 'hava') { const w = await weather(); if (w) say((me.ad ? `Merhaba ${me.ad}. ` : '') + `Dışarısı ${Math.round(w.temp)} derece. İyi yolculuklar.`); }
+  }
+  function openMe() {
+    const d = me.d; $('bAd').value = d.ad; $('bAcilis').value = d.acilis || ''; $('bUzun').value = d.uzun || ''; $('bSor').checked = !d.sessiz;
+    const fill = (id, L, txt, none) => { const b = $(id); b.textContent = ''; if (!L.length) b.append(el('p', 'fine', none)); L.forEach((x, i) => { const r = el('div', 'line'), k = el('button', '', 'Sil'); k.type = 'button'; k.setAttribute('aria-label', 'Sil: ' + txt(x)); k.onclick = () => { L.splice(i, 1); me.save(); openMe(); }; r.append(el('span', '', txt(x)), k); b.append(r); }); };
+    fill('bSoz', d.soz, s => `"${s.x}" deyince "${s.y}"`, 'Henüz yok. "Yola çıkıyorum deyince müzik aç" gibi söyle.');
+    fill('bIstek', d.istek, s => s.t, 'Henüz yok. "Bir önerim var" de, not alayım.');
+    fill('bEksik', d.eksik, s => s.t + (s.n > 1 ? ` (${s.n} kez)` : ''), 'Henüz yok.');
+    if (!$('ben').open) $('ben').showModal();
+  }
+  $('bAd').onchange = () => { me.d.ad = $('bAd').value.trim().slice(0, 30); me.save(); };
+  $('bAcilis').onchange = () => { me.d.acilis = $('bAcilis').value; me.save(); };
+  $('bUzun').onchange = () => { me.d.uzun = $('bUzun').value; me.save(); };
+  $('bSor').onchange = () => { me.d.sessiz = !$('bSor').checked; me.save(); };
+  $('bTur').onclick = () => { $('ben').close(); silence(); meSay(me.basla()); };
+  let wipeSure = false;
+  $('bSil').onclick = () => { if (!wipeSure) { wipeSure = true; $('bSil').textContent = 'Emin misin? Silmek için tekrar bas'; setTimeout(() => { wipeSure = false; $('bSil').textContent = 'Öğrendiklerinin hepsini sil'; }, 5000); return; } wipeSure = false; $('bSil').textContent = 'Öğrendiklerinin hepsini sil'; me.wipe(); openMe(); };
+  function openHelp(only) {
+    const box = $('nList'); box.textContent = '';
+    help.list.forEach(k => {
+      const e = help.eksik(k.id), D = el('details', e ? 'soon' : ''), s = el('summary'); s.append(el('b', '', k.ad), el('small', '', e ? 'Eksik var: ' + e.neden : 'Hazır')); D.append(s, el('p', '', k.nasil)); D.open = only === k.id; D.dataset.id = k.id;
+      if (e) { const b = el('button', 'go', e.dugme); b.type = 'button'; const t = el('p', 'fine', e.son); b.onclick = () => { use.fix = (use.fix || 0) + 1; e.yap(); }; D.append(t, b); }
+      k.ornek.forEach(o => { const b = el('button', '', `"${o}"`); b.type = 'button'; b.onclick = () => { $('nasil').close(); ask(o); }; D.append(b); });
+      const v = el('button', '', 'Sesli anlat'); v.type = 'button'; v.onclick = () => { silence(); voice(k.nasil); }; D.append(v); box.append(D);
+    });
+    if (!$('nasil').open) $('nasil').showModal();
+  }
+  Phone.on('perms', () => { if ($('nasil').open) { const d = $('nList').querySelector('details[open]'); openHelp(d ? d.dataset.id : ''); } });
 
   // Sohbet: aracın verisi ve telefonda yapılabilecek işler
   let later = [];
@@ -208,7 +273,7 @@
       if (no.length) L.push('Bu araç şunları vermiyor: ' + no.join(', '));
       L.push(!car.scanned ? 'Arıza kodları henüz okunamadı.' : car.faults.length ? 'Kayıtlı arızalar:' : 'Kayıtlı arıza yok.');
       car.faults.map(dtcInfo).forEach(f => L.push(`- ${f.code}, önem ${f.level}/3: ${f.text}. ${f.why ? 'Sık nedenleri: ' + f.why + '. ' : ''}${f.advice}`));
-      [log.brief(), road.brief()].forEach(x => { if (x) L.push(x); });
+      [me.brief(), log.brief(), road.brief()].forEach(x => { if (x) L.push(x); });
       if (car.pending.length) L.push('Kesinleşmemiş kodlar: ' + car.pending.join(', '));
       return L.join('\n');
     },
@@ -303,11 +368,88 @@
   Phone.on('callsOn', v => { const ok = v === 'true', want = $('callOpt').checked || store.get('calls') === true; store.set('calls', ok); callUi(ok ? 'Açık. Uygulama açıkken ya da "Hey asistan" beklerken çalışır.' : want ? 'İzin verilmedi. Telefon ayarlarından uygulamaya telefon izni ver, sonra tekrar aç.' : ''); });
   $('callOpt').onchange = () => Phone.calls($('callOpt').checked, true);
 
+  // Mesajlar: haber ver, onayla oku, cevabı yaz, okuyup onay al, sonra gönder. Metin sohbete ve geçmişe girmez.
+  const mail = new Mesaj();
+  let mailAt = 0;
+  const canMail = () => Phone.messages && store.get('msgs') === true && Phone.messages.state() === 'on';
+  const mailNow = () => state === 'connected' || hold() || inCar || !document.hidden;
+  Phone.on('message', m => { if (!canMail() || !mailNow()) return; mail.gelen(m); mailSoon(1200); });
+  function mailSoon(ms) { clearTimeout(mailAt); mailAt = setTimeout(mailNext, ms); }
+  async function mailNext() {
+    if (!mail.queue.length || !canMail()) return;
+    if (mail.busy || talking || listening || busy || inCall || ringing || (guide && guide.open)) { mailSoon(3000); return; }
+    use.msg = (use.msg || 0) + 1; await mailSay(mail.siradaki());
+  }
+  async function mailSay(r) {
+    if (r && r.send) {
+      const s = r.send; mail.stage = '';
+      if (s.id && Phone.messages.reply) { const ok = Phone.messages.reply(s.id, s.text); if (ok) use.msgSent = (use.msgSent || 0) + 1; r = { say: ok ? `Cevabını ${s.app || 'mesaj uygulamasına'}${s.app ? ' uygulamasına' : ''} verdim.` : 'Gönderemedim, bu mesajın cevap yolu kapanmış. Durunca telefondan yaz.' }; }
+      else { const q = s.contact !== undefined ? s.contact : s.from; await say(`Mesajı hazır açıyorum. ${q ? 'Göndermek için' : 'Kime göndereceğini seçip'} gönder tuşuna sen basacaksın, bunu araç dururken yap.`); doAct({ type: 'message', q, text: s.text, app: s.via || 'sms' }); return; }
+    }
+    const st = mail.stage;
+    if (r && r.say) await say(r.say, false, true);
+    if (r && r.listen && mail.stage === st && st) { if (micOk) startMic(); } else if (!mail.busy) mailSoon(2500);
+  }
+  // Söz mesajla ilgiliyse true döner.
+  async function mailAsk(text) {
+    if (mail.busy) { const r = mail.duy(text); if (r) { silence(); write('me', text); await mailSay(r); return true; } }
+    const p = plainTr(text);
+    if (Phone.act && /(mesaj\w* (oku|var mi)|(son|yeni) mesaj)/.test(p)) {
+      silence(); write('me', text);
+      if (!Phone.messages) await say(Phone.cannot.messages || 'Gelen mesajları bu sürüm okuyamıyor, bunun için mesaj okuyan sürüm gerekiyor. Ama yeni mesaj hazırlayabilirim, Ayşe\'ye mesaj yaz gibi söyle.');
+      else if (!canMail()) { const r = brain.fix(help.engel('mesaj')); await say(r.say); if (brain.ask && micOk) startMic(); }
+      else if (mail.queue.length) { mail.siradaki(); await mailSay(mail.oku()); }
+      else if (mail.seen.length) { mail.now = mail.seen[0]; await mailSay(mail.oku()); }
+      else await say('Uygulama açıldığından beri gelen mesaj yok.');
+      return true;
+    }
+    const to = Phone.act && Phone.has && !Phone.cannot.message && mesajKime(text);
+    if (!to) return false;
+    silence(); write('me', text);
+    const back = canMail() && mail.bul(to.names);
+    if (back) { await mailSay(mail.baslat(back, to.text)); return true; }
+    if (Phone.pickTo) { await mailSay(mail.baslat({ from: '', contact: '', via: to.app }, to.text)); return true; }
+    for (const n of to.names) {
+      const f = await Phone.has('contact', n);
+      if (!f || f.error) { const e = help.engel('mesaj'); await say(e ? brain.fix(e).say : (f && f.error) || 'Rehbere bakamadım.'); if (brain.ask && micOk) startMic(); return true; }
+      if (f.names.length > 1) { await say(`Birden fazla kişi buldum: ${f.names.slice(0, 4).join(', ')}. Adını tam söyleyerek tekrar iste.`); return true; }
+      if (f.names.length) { await mailSay(mail.baslat({ from: f.names[0], contact: f.names[0], via: to.app }, to.text)); return true; }
+    }
+    await say(`Rehberde ${to.names[0]} adında birini bulamadım.`); return true;
+  }
+  Phone.on('sentMsg', d => say(d && d.ok ? 'Mesaj gönderildi.' : 'Mesaj gönderilmedi.'));
+  function msgUi() {
+    if (!Phone.messages) return;
+    const want = store.get('msgs') === true, ok = Phone.messages.state() === 'on';
+    $('msgOpt').checked = want; Phone.messages.on(want && ok);
+    $('msgState').textContent = !want ? 'Kapalı.' : ok ? 'Açık. Uygulama açıkken ya da "Hey asistan" beklerken çalışır.' : Phone.messageSetup ? 'Son adım: bir kez kurulum yapman gerekiyor.' : 'Son adım: "İzin ver"e bas, listeden Araç Asistanı\'nı bulup aç. Telefon "kısıtlanmış ayar" derse aşağıdaki düğmeye bas.';
+    $('msgPerm').hidden = !want || ok; $('msgInfo').hidden = !want || ok || !!Phone.messageSetup; if (Phone.messageSetup) $('msgPerm').textContent = 'Kurulum adımlarını göster';
+    if (document.body.dataset.page === 'menu') menuUi();
+  }
+  $('msgOpt').onchange = () => { store.set('msgs', $('msgOpt').checked); msgUi(); };
+  $('msgPerm').onclick = () => { if (Phone.messageSetup) { $('msgs').close(); Phone.messageSetup(); } else Phone.act({ type: 'messageAccess' }); };
+  Phone.on('messageState', () => msgUi());
+  $('msgInfo').onclick = () => { $('msgState').textContent = 'Açılan sayfada sağ üstteki üç noktaya bas, "Kısıtlanmış ayarlara izin ver"i seç. Sonra geri gelip "İzin ver"e bas.'; Phone.act({ type: 'appInfo' }); };
+
   let turn = 0;
   // onlyLocal: "Hey asistan" ile aynı nefeste söylenen söz. Telefonun içinde tanındığı için emin olunmazsa yeniden sorulur.
   async function ask(text, spoken, onlyLocal) {
+    heardAt = Date.now();
     if (hearing) { const f = hearing; hearing = null; f(text); return; }
     if (ringing) { answerRing(text); return; }
+    // Kullanıcının öğrettiği söz: karşılığı olan işleri sırayla yap.
+    const todo = !mail.busy && !brain.ask && !road.flow && me.cevir(text);
+    if (todo) { write('me', text); const mine = turn; for (let i = 0; i < todo.length; i++) { if (turn !== mine + i) return; await answer(todo[i], spoken && i === todo.length - 1); if (brain.ask || mail.busy) { if (micOk) startMic(); return; } } return; }
+    // Tanıtımda bir komut denendi: cevapla, sonra tanıtıma dön.
+    const tour = !mail.busy && !brain.ask && me.bekliyor(plainTr(text)); if (tour) me.flow = null;
+    const r = await answer(text, spoken && !tour, onlyLocal), mine = turn;
+    heardAt = Date.now();
+    if (r && r.run) { const L = r.run.split(/\s+ve\s+/i); for (const x of L) { await answer(x, false); if (brain.ask || mail.busy) { if (micOk) startMic(); return; } } return; }
+    if (tour) { if (brain.ask || mail.busy || road.flow || me.flow) { if (micOk && !listening) startMic(); } else if (turn === mine && !document.hidden) await meSay(me.sonra(!(r && (r.unknown || r.need)))); return; }
+    if (r && !r.gone && !me.flow) { const s = me.gordu(text, !!r.unknown, still() && !brain.ask && !mail.busy && !road.flow && !r.act); if (s) { if (listening) stopMic(); await meSay(s); } }
+  }
+  async function answer(text, spoken, onlyLocal) {
+    if (mail.busy || /mesaj|cevap/i.test(text)) { const t = ++turn; if (await mailAsk(text)) return; if (t !== turn) return; }
     const mine = ++turn;
     silence(); chat.stop(); if (!onlyLocal) write('me', text);
     let note = '';
@@ -328,6 +470,7 @@
     try { r = await brain.reply(text); } catch (e) { r = { say: 'Bir sorun çıktı, tekrar dener misin?' }; }
     busy--; mood();
     if (mine !== turn) return;
+    if (r.run) return r;
     if (onlyLocal) { if (r.unknown || (!r.say && !r.act)) { buyur(); return; } write('me', text); }
     if (r.unknown && note) r.say = note;
     else if (r.unknown && Phone.native && !chat.ready) r.say = 'Bunu cevaplayabilmem için sohbeti bir kez açman gerekiyor, ücretsiz. Durunca Menü\'den "Her konuda sohbet"e gir, oradaki adımları yap.';
@@ -339,6 +482,7 @@
     if (r.say) await say(r.say);
     if (r.act) doAct(r.act);
     if (mine === turn && spoken && !r.end && (!r.act || stays(r.act)) && (r.listen || $('auto').checked)) startMic();
+    return r;
   }
 
   // Müzik çalarken ya da başka uygulama açılınca mikrofonu açma.
@@ -369,7 +513,8 @@
     }
     micUi(false); if (ringing) { if (why === 'silence') setTimeout(() => { if (ringing && !ringing.done) startMic(); }, 300); return; }
     if (hearing) { const f = hearing; hearing = null; f('', why); return; }
-    use.silent++;
+    if (mail.busy) { const r = mail.sus(); if (r) { use.silent++; say(r.say, false, true).then(() => mailSoon(2500)); return; } mailSoon(2500); }
+    me.sus(); use.silent++;
     if (why === 'denied') { write('it', Phone.native ? 'Mikrofon izni yok. Telefon ayarlarından uygulamaya mikrofon izni ver.' : 'Burada mikrofon açılamadı. Sorunu yazabilir ya da hazır sorulara basabilirsin.'); if (!Phone.native) { micOk = false; $('mic').hidden = true; } }
     else if (why === 'network') write('it', 'Ses tanıma için internet gerekiyor. Bağlantını kontrol et.');
     else if (why === 'missing') write('it', 'Telefonda ses tanıma bulunamadı. Google uygulamasını kurup güncelle.');
@@ -378,7 +523,7 @@
   Phone.on('carAsk', t => ask(t));
   Phone.on('carPlay', () => { if (micOk && (!document.hidden || hold())) { if (!listening) $('mic').onclick(); } else ask('Aracın durumu nasıl?'); });
   Phone.on('carStop', () => { turn++; chat.stop(); silence(); if (listening) stopMic(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && listening && !hold() && !ringing) stopMic(); wakeSync(); if (!document.hidden && Phone.native) { handsUi(); if (guide && guide.open) { Phone.devices(); guide.refresh(); } } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && listening && !hold() && !ringing) stopMic(); wakeSync(); if (!document.hidden && Phone.native) { handsUi(); msgUi(); if (guide && guide.open) { Phone.devices(); guide.refresh(); } } });
   Phone.micReady.then(ok => { micOk = ok; $('mic').hidden = !ok; });
   $('form').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (t) { $('text').value = ''; ask(t); } };
   const chip = (t, f) => { const b = el('button', '', t); b.type = 'button'; b.onclick = f; $('chips').append(b); return b; };
@@ -544,12 +689,15 @@
     const rate = $('vRate').selectedOptions[0].text.toLowerCase(), rows = [
       ['OBD2 cihazı', $('connText').textContent, 'M5 8h14l-2 8H7zM9 12h.1M12 12h.1M15 12h.1M12 16v4', $('conn').onclick],
       Phone.sound && ['Araba sesi ve ekranı', $('sndText').textContent, 'M4 10v4h4l5 4V6l-5 4zM17 9a4.5 4.5 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11', $('snd').onclick],
+      ['Nasıl yapılır?', 'Her özelliği anlatır, eksik ayarı açar', 'M9 9a3 3 0 1 1 4 2.800c-.7.4-1 .9-1 1.700M12 17v.1M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', () => openHelp()],
+      ['Beni tanı', me.ad ? `${me.ad}, tercihlerin ve öğrettiğin sözler` : 'Adın, tercihlerin, öğrettiğin sözler', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20c.8-4 3.800-6 7.500-6s6.700 2 7.500 6', openMe],
       ['Yolda yardım', 'Kaza, yolda kalma, 112, park yeri', 'M12 3l9 16H3zM12 9v5M12 16.500v.1', openYardim],
       ['Yakıt gideri', road.month().n ? `Bu ay ${sayiYaz(road.month().tl)} lira` : '"500 liralık benzin aldım" de, yazayım', 'M5 20V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v15M4 20h11M7 9h5M14 11h2a2 2 0 0 1 2 2v3a1.500 1.500 0 0 0 3 0V9l-3-3', () => { giderUi(); $('gider').showModal(); }],
       [`Bakım takvimi`, (() => { const d = log.due(), n = log.list().filter(x => x.now).length; return d.length ? `${d[0].n}: ${d[0].now.text}` : n ? `${n} kayıt, yaklaşan yok` : 'Yağ, muayene, sigorta hatırlatır'; })(), 'M5 6h14v14H5zM5 10.500h14M9 3.500v4M15 3.500v4M9 15l2 2 4-4', openBakim, log.due().length > 0],
       ['Yolculuklar', (T => T.n ? `Bugün ${Math.round(T.km)} kilometre, ${sureYaz(T.ms)}` : log.trips.length ? 'Son: ' + log.tripText(log.trips[0]) : 'Araca bağlıyken kendim kaydederim')(log.today()), 'M6 20c0-7 12-5 12-12a3 3 0 1 0-6 0c0 3 6 4 6 4M6 20a2 2 0 1 0 0-.1', openYol],
       Phone.wake && ['Dokunmadan konuş', !wakeOn ? 'Kapalı' : wakeBad ? 'Açılamadı, dokunup bak' : wakeText === 'Dinliyor' ? '"Hey asistan" demeni bekliyor' : 'Hazırlanıyor', 'M8 8a4 4 0 0 1 8 0c0 4-4 4.5-4 8a2.5 2.5 0 0 1-4.5 1.5M4 5a10 10 0 0 0 0 8', open('hands')],
       Phone.voice && ['Asistanın sesi', (source === 'local' && !/no|slow/.test(localState.kind) ? LOCAL.find(v => v[0] === person)[1] + ({ need: ' (indirilmedi)', get: ' (iniyor)', fail: ' (inemedi)' }[localState.kind] || '') : natural.ready ? 'Google, ' + NATURAL_VOICES.find(v => v[0] === natural.voice)[1].toLowerCase() : 'Telefonun sesi') + ', ' + rate, 'M5 10v4M9 7v10M13 4v16M17 8v8M21 11v2', () => { voiceUi(); $('voice').showModal(); }],
+      Phone.messages && ['Gelen mesajlar', !store.get('msgs') ? 'Kapalı, açmak için dokun' : canMail() ? 'Sesle oku, sesle cevapla' : 'İzin bekliyor, dokun', 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5', () => { msgUi(); $('msgs').showModal(); }, store.get('msgs') !== true || !canMail()],
       Phone.calls && ['Gelen aramalar', store.get('calls') ? 'Sesle aç, meşgule at' : 'Kapalı, açmak için dokun', 'M6 3h4l2 5-2.500 1.500a11 11 0 0 0 5 5L16 12l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2', () => { callUi(); $('calls').showModal(); }, !store.get('calls')],
       Phone.native && ['Dinleme süresi', EARS[ear][0], 'M12 7v5l3.5 2M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18z', () => { earUi(); $('ears').showModal(); }],
       Phone.native && ['Her konuda sohbet', chat.key ? 'Açık' : 'Kapalı, açmak ücretsiz', 'M4 5h16v11H11l-4.5 4v-4H4zM8.5 10.5h.1M12 10.5h.1M15.5 10.5h.1', open('ai'), !chat.key],
@@ -645,12 +793,14 @@
 
   const F = { make: 'rMake', model: 'rModel', year: 'rYear', note: 'rNote' };
   const form = () => Object.fromEntries(Object.entries(F).map(([k, id]) => [k, $(id).value.trim()]));
-  const repText = () => buildReport(form(), Phone.about(), trial);
+  const repText = () => buildReport(form(), Phone.about(), trial, $('rBen').checked ? me.rapor() : '');
+  $('rBen').onchange = () => { $('rText').textContent = repText(); };
   function openReport() {
     if (state === 'connected' && !demo) saveTrial('');
     const f = store.get('form') || {};
     for (const k in F) $(F[k]).value = f[k] || '';
     $('rMsg').textContent = trial ? '' : 'Bu telefonda henüz araca bağlanma denenmedi. Önce araçta dene, sonra gönder.';
+    $('rBen').checked = false; $('rBenBox').hidden = !me.rapor();
     $('rText').textContent = repText();
     $('rep').showModal();
   }
@@ -706,7 +856,7 @@
   Phone.on('wakeState', d => { wakeText = d.text; if (d.kind === 'error') { wakeBad = true; wakeRuns = false; use.wakeErr = d.text; write('it', d.text); keep(); } handsUi(); });
   Phone.on('wakeAgain', () => { wakeRuns = false; wakeSync(); });
   Phone.on('wakeOff', () => { if (listening) stopMic(); setWake(false); });
-  function buyur() { voice('Buyur.', false, true).then(() => { if (!talking) startMic(); }); }
+  function buyur() { voice(me.ad ? `Buyur ${me.ad}.` : 'Buyur.', false, true, true).then(() => { if (!talking) startMic(); }); }
   Phone.on('wake', rest => {
     wakeRuns = false;
     if (guide && guide.open) return;
@@ -792,6 +942,7 @@
   }
 
   if (Phone.calls && store.get('calls')) Phone.calls(true);
+  msgUi();
 
   // Kurulum rehberi
   if (Phone.native) guide = new Setup({

@@ -7,7 +7,7 @@
   const clean = s => String(s).replace(/([0-9A-F]{2}[:-]){5}[0-9A-F]{2}/gi, '(adres silindi)').replace(/[\w-]{30,}/g, '(uzun kod silindi)');
 
   // form: {make, model, year, note}, about: {phone, app}, trial: {dev, link[], diag, fail, use{}}
-  function buildReport(form, about, trial) {
+  function buildReport(form, about, trial, ben) {
     const L = [], D = trial && trial.diag, use = trial && trial.use || {};
     L.push('ARAÇ ASİSTANI DENEME RAPORU', '', `Araç: ${form.make} ${form.model}, ${form.year}`, `Telefon: ${about.phone}`, `Uygulama: ${about.app}`);
     if (!trial) L.push('', 'Bu telefonda henüz gerçek araca bağlanma denenmedi.');
@@ -34,8 +34,10 @@
     L.push('', `Ses: ${use.heard || 0} kez anladı, ${use.silent || 0} kez duyamadı. "Hey asistan": ${use.woke || 0} kez uyandı${use.onego ? `, ${use.onego} kez sözün devamını da duydu` : ''}${use.wakeErr ? ', hata: ' + use.wakeErr : ''}`);
     if (use.natural || use.naturalErr) L.push(`Doğal ses: ${use.natural || 0} kez konuştu${use.naturalErr ? ', son hata: ' + use.naturalErr : ''}`);
     if (use.local) L.push('Telefonun içindeki ses: ' + use.local);
+    if (use.msg) L.push(`Gelen mesaj: ${use.msg} kez haber verdi, ${use.msgSent || 0} cevap gönderdi`);
     if (use.calls) L.push(`Gelen arama: ${use.calls} kez, sesle yönetilen ${use.callOk || 0}`);
     if (form.note) L.push('', 'Deneyenin notu: ' + form.note);
+    if (ben) L.push('', ben);
     if (trial) {
       L.push('', 'TEKNİK KISIM');
       (trial.link || []).forEach(x => L.push('bt ' + x));

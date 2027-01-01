@@ -53,7 +53,9 @@
     quick(text) {
       const p = plain(text);
       if (this.ask || !p) return true;
+      if (this.ctx.me && this.ctx.me.peek(p)) return true;
       if (this.ctx.road && this.ctx.road.peek(p)) return true;
+      if (this.ctx.help && this.ctx.help.peek(p)) return true;
       if (near(p)) return true;
       const v = this.ctx.setVoice && voiceIntent(p);
       if (v && (!v.bare || this.wantVoice)) return true;
@@ -64,27 +66,40 @@
       return p.split(' ').length <= 3 && /^(muzi|sarki|ses|sonraki|onceki|siradaki|gec$)/.test(p) && /\b(ac|kapat|durdur|kis|gec|sarki|parca|devam)\b/.test(p);
     }
     async reply(text) {
-      const r = await this.think(plain(text), text);
+      let r = await this.think(plain(text), text);
+      // Eksik bir izin ya da ayar yüzünden olmadıysa sebebini söyle ve düzeltmeyi öner.
+      const e = r.need && this.ctx.help && this.ctx.help.engel(r.need);
+      if (e) r = this.fix(e);
       if (r.say && !r.keep) this.last = r.say;
       return r;
+    }
+    /** Yönlendirme: "açayım mı" sorusuna evet denirse ilgili ayarı açar. */
+    fix(h) {
+      if (!h.fix) return h;
+      this.ask = async () => { h.fix.yap(); return { say: h.fix.son, end: true }; }; this.ask.open = true;
+      return { say: h.say, listen: true };
     }
     async think(p, text) {
       const { car } = this.ctx, has = re => re.test(p);
       const val = (k, f) => {
-        if (!this.ctx.connected()) return { say: 'Şu an araca bağlı değilim. Önce OBD2 cihazına bağlan.' };
+        if (!this.ctx.connected()) return { say: 'Şu an araca bağlı değilim. Önce OBD2 cihazına bağlan.', need: 'obd' };
         const v = car.get(k);
         return { say: v !== undefined ? f(v) : car.lacks(k) ? 'Bu araç bu bilgiyi OBD2 üzerinden vermiyor. Aracın kendi göstergesine bakman gerekiyor.' : 'Bu bilgi şu an gelmedi, birazdan tekrar sor.' };
       };
       if (!p) return { say: 'Seni duyamadım, tekrar söyler misin?', keep: true };
 
+      if (!this.ask && !(this.ctx.road && this.ctx.road.flow)) { const me = this.ctx.me && this.ctx.me.talk(p, text); if (me) return me; }
       if (this.ask) {
         const ask = this.ask; this.ask = null;
         if (has(/\b(evet|onayliyorum|tamam|olur|sil|ara|baslat|yaz)\b/) && !has(/\b(hayir|iptal|silme|arama|yazma|vazgec\w*)\b/)) return ask();
+        if (ask.open && has(/^(ac|acar misin|hadi ac|goster|izin ver)$/)) return ask();
         if (has(/\b(hayir|iptal|vazgec\w*|silme|arama|yazma|yok|istemiyorum)\b/)) return { say: 'Tamam, iptal ettim.' };
       }
       if (has(/^(sus|dur|yeter|tamam|kapat|sessiz ol|gorusuruz|konusmayi bitir)$/)) return { say: '', end: true };
       if (has(/tekrar (et|soyle)|bir daha soyle|ne dedin/)) return { say: this.last || 'Henüz bir şey söylemedim.', keep: true };
 
+      const help = this.ctx.help && !(this.ctx.road && this.ctx.road.flow) && this.ctx.help.talk(p);
+      if (help) return this.fix(help);
       // Yolda yardım: kaza, yolda kalma, park, yakıt gideri
       const road = this.ctx.road && await this.ctx.road.talk(p);
       if (road) return road;
@@ -177,7 +192,7 @@
 
     faults() {
       const { car } = this.ctx;
-      if (!this.ctx.connected()) return { say: 'Arızalara bakmam için önce OBD2 cihazına bağlanmam gerekiyor.' };
+      if (!this.ctx.connected()) return { say: 'Arızalara bakmam için önce OBD2 cihazına bağlanmam gerekiyor.', need: 'obd' };
       if (!car.scanned) return { say: 'Arıza kodlarını henüz okuyamadım. Birazdan tekrar sor.' };
       this.topic = 'faults';
       const f = car.faults;
@@ -216,7 +231,7 @@
     }
     async weather() {
       const w = await this.ctx.weather();
-      if (!w) return { say: 'Hava durumunu alamadım. İnternet ve konum iznini kontrol et.' };
+      if (!w) return { say: 'Hava durumunu alamadım. İnternet ve konum iznini kontrol et.', need: 'hava' };
       return { say: `Dışarısı ${r0(w.temp)} derece${w.rain ? ' ve yağış var, takip mesafeni artır' : ''}.` };
     }
     async ac(p) {

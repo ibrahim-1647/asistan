@@ -204,6 +204,7 @@
     if (a.type === 'playSearch') go('https://music.apple.com/search?term=' + q);
     else if (a.type === 'navigate') go(`https://maps.apple.com/?dirflg=${a.mode === 'w' ? 'w' : 'd'}&daddr=` + q);
     else if (a.type === 'emergency') help112();
+    else if (a.type === 'message') location.href = a.app === 'whatsapp' ? 'https://wa.me/?text=' + encodeURIComponent(a.text || '') : 'sms:?&body=' + encodeURIComponent(a.text || '');
     else if (a.type === 'mapSearch') go('https://maps.apple.com/?q=' + q);
     else if (a.type === 'keyPage') go('https://aistudio.google.com/apikey');
     else if (a.type === 'share') (navigator.share ? navigator.share({ text: a.q }) : navigator.clipboard.writeText(a.q)).catch(() => {});
@@ -216,7 +217,8 @@
 
   const no = 'İnternet sayfası bunu yapamıyor, telefona kurulan uygulama gerekiyor.';
   g.WebBridge = {
-    cannot: { volume: 'İnternet sayfası telefonun sesini değiştiremez. Yandaki tuşu kullan.', media: no, alarm: no },
+    cannot: { volume: 'İnternet sayfası telefonun sesini değiştiremez. Yandaki tuşu kullan.', media: no, alarm: no, messages: 'İnternet sayfası gelen mesajları okuyamaz. SMS\'leri telefona kurulan uygulama okuyabilir.' },
+    pickTo: true,
     hears: !!(SR || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && g.WebAssembly)), listen, stopListening, speak, hush() { now = null; if (S) S.cancel(); }, patience(ms) { patience = ms; },
     scan, devices() { emit('devices', [...seen.values()].map(row)); }, open(id) { open(id); }, send, close() { if (link) drop(link); }, act,
     notify() {}, car() {}, btSettings() {}, keep(on) { want = on; if (on) hold(); else if (lock) lock.release(); },

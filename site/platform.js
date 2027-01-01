@@ -44,6 +44,9 @@
     P.location = () => new Promise(r => { const t = setTimeout(() => r(null), 12000); once.location = d => { clearTimeout(t); r(d); }; N.location(); });
     // Park yeri için kesin konum; kabuk desteklemiyorsa yaklaşık konumla yetin.
     P.place = () => N.place ? new Promise(r => { const t = setTimeout(() => r(null), 30000); once.place = d => { clearTimeout(t); r(d); }; N.place(); }) : P.location();
+    P.perms = () => N.perms ? JSON.parse(N.perms()) : {};
+    if (N.pickTo) P.pickTo = true;
+    if (N.messageState && N.messageState() !== 'none') P.messages = { state: () => N.messageState(), on: v => N.messages(v), reply: N.replyMessage ? (id, t) => N.replyMessage(id, t) : null };
     P.open = dev => new Promise((ok, no) => {
       const link = { send: s => N.send(s), close: () => N.close(), onData: null };
       h.data = s => link.onData && link.onData(s);

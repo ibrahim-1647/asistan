@@ -75,7 +75,7 @@
     // ---- Park yeri ----
     async parkEt() {
       const l = this.place && await this.place();
-      if (!l) return { say: 'Konumunu alamadım, park yerini yazamadım. Konum açık mı ve izin verilmiş mi, bir bak.' };
+      if (!l) return { say: 'Konumunu alamadım, park yerini yazamadım. Konum açık mı ve izin verilmiş mi, bir bak.', need: 'park' };
       this.park = { lat: l.lat, lon: l.lon, t: this.now() }; this.save();
       return { say: 'Park yerini yazdım. Dönünce "arabamı bul" de.' + (l.acc > 100 ? ` Konum tam net değil, ${sayiYaz(l.acc)} metre kadar kayabilir, bir de çevrene bak.` : '') };
     }
@@ -85,7 +85,7 @@
     }
     async konumGonder() {
       const l = this.place && await this.place();
-      if (!l) return { say: 'Konumunu alamadım. Konum açık mı ve izin verilmiş mi, bir bak.' };
+      if (!l) return { say: 'Konumunu alamadım. Konum açık mı ve izin verilmiş mi, bir bak.', need: 'park' };
       return { say: 'Konumunu hazırladım. Kime göndereceğini ekrandan seç.', act: { type: 'share', title: 'Konumu gönder', q: `Konumum: https://maps.google.com/?q=${l.lat.toFixed(6)},${l.lon.toFixed(6)}` } };
     }
 

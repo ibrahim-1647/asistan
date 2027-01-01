@@ -120,6 +120,24 @@
   <div class="pick" id="vKind"></div>
   <button type="button" id="vMore">Telefonun Türkçe ses paketini aç</button>
 </dialog>
+<dialog id="ben">
+  <h2>Beni tanı</h2>
+  <p>Burada yazanlar yalnızca bu telefonda durur. Adını ve notlarını kimseye göndermem.</p>
+  <label>Sana nasıl hitap edeyim? <input id="bAd" maxlength="30" autocomplete="off"></label>
+  <label>Arabaya bağlanınca söyle <select id="bAcilis"><option value="">Seçilmedi</option><option value="ariza">Arıza durumunu</option><option value="hava">Havayı</option><option value="yok">Bir şey söyleme</option></select></label>
+  <label>Sohbette cevap boyu <select id="bUzun"><option value="">Kendin ayarla</option><option value="kisa">Kısa</option><option value="uzun">Ayrıntılı</option></select></label>
+  <label class="check"><input type="checkbox" id="bSor"> Araç dururken ara sıra soru sor</label>
+  <button type="button" id="bTur" class="go">Neler yapabildiğini anlat</button>
+  <h3>Öğrettiğin sözler</h3><div id="bSoz"></div>
+  <h3>İsteklerin</h3><div id="bIstek"></div>
+  <h3>Anlamadıklarım</h3><div id="bEksik"></div>
+  <button type="button" id="bSil">Öğrendiklerinin hepsini sil</button>
+</dialog>
+<dialog id="nasil">
+  <h2>Nasıl yapılır?</h2>
+  <p>Konuşarak da sorabilirsin: "Mesajları nasıl okutacağım?" ya da bir şey olmayınca "Neden olmadı?" de.</p>
+  <div class="fold" id="nList"></div>
+</dialog>
 <dialog id="yardim">
   <h2>Yolda yardım</h2>
   <p>Bunların hepsini konuşarak da isteyebilirsin.</p>
@@ -139,13 +157,22 @@
   <p>Zamanı yaklaşınca söylerim. "Yağı değiştirdim" ya da "Muayenem 15 Mart'ta bitiyor" diyerek de yazdırabilirsin.</p>
   <label>Aracın kilometresi <input id="bKm" inputmode="numeric" autocomplete="off" placeholder="Göstergedeki sayı"></label>
   <p id="bKmHelp" class="fine"></p>
-  <div id="bList"></div>
+  <div class="fold" id="bList"></div>
 </dialog>
 <dialog id="yol">
   <h2>Yolculuklar</h2>
   <p id="yToday"></p>
   <div id="yList"></div>
   <p class="fine">Kilometre aracın hızından hesaplanır, yaklaşıktır. Konumun kaydedilmez ve kayıtlar telefondan çıkmaz.</p>
+</dialog>
+<dialog id="msgs">
+  <h2>Gelen mesajlar</h2>
+  <p>Mesaj gelince kimden geldiğini söylerim. "Evet" dersen okurum. Cevabını da sen söylersin, ben yazıp sana okurum, "gönder" demeden göndermem.</p>
+  <label class="check"><input type="checkbox" id="msgOpt"> Mesajları sesle yönet</label>
+  <p id="msgState" class="fine"></p>
+  <button type="button" id="msgPerm" class="go" hidden>İzin ver</button>
+  <button type="button" id="msgInfo" hidden>İzin gri mi ya da açılmıyor mu? Uygulama bilgisini aç</button>
+  <p class="fine">Bu izin telefonundaki bütün bildirimleri görmeyi sağlar, ben yalnızca mesajlara bakarım. Gelen mesajlar kaydedilmez ve sohbete verilmez. Cevabını yazıya telefonun ses tanıması çevirir, bunun için Google'a gidebilir.</p>
 </dialog>
 <dialog id="calls">
   <h2>Gelen aramalar</h2>
@@ -179,11 +206,12 @@
   <label>Model ve motor <input id="rModel" autocomplete="off" placeholder="Örnek: Egea 1.3 dizel"></label>
   <label>Yıl <input id="rYear" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Örnek: 2018"></label>
   <label>Ne gördün? <textarea id="rNote" rows="3" placeholder="Çalışan ve çalışmayan şeyler. Araç ekranında göründü mü?"></textarea></label>
+  <label class="check" id="rBenBox"><input type="checkbox" id="rBen"> Asistanın anlamadığı sözleri ve isteklerimi de ekle</label>
   <p class="fine">Raporda şasi numarası, konum, konuştukların, rehberin ve sohbet anahtarın yok. Notuna plaka gibi özel bilgi yazma.</p>
   <details><summary>Gidecek yazıyı gör</summary><pre id="rText"></pre></details>
   <p id="rMsg" role="status"></p>
   <button type="button" id="rSend" class="go">Raporu paylaş</button>
 </dialog>
-<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="defter.js"></script><script src="yol.js"></script><script src="brain.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="report.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
+<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="defter.js"></script><script src="yol.js"></script><script src="brain.js"></script><script src="mesaj.js"></script><script src="yardim.js"></script><script src="tanis.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="report.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kestirme.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
 </body>
 </html>
