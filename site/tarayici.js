@@ -187,10 +187,23 @@
   }
 
   const go = u => { if (!g.open(u, '_blank')) location.href = u; };
+  // Tarayıcı aramayı kendiliğinden açmayabilir; düğme ekranda kalsın.
+  function help112() {
+    let d = document.getElementById('acil');
+    if (!d) {
+      d = document.createElement('dialog'); d.id = 'acil';
+      d.innerHTML = '<h2>Acil yardım</h2><a href="tel:112">112\'yi ara</a><p>Düğme çalışmazsa telefonun arama ekranından 112\'yi kendin ara.</p><button type="button">Kapat</button>';
+      d.querySelector('button').onclick = () => d.close();
+      document.body.append(d);
+    }
+    if (!d.open) d.showModal();
+    location.href = 'tel:112';
+  }
   function act(j) {
     const a = JSON.parse(j), q = encodeURIComponent(a.q || '');
     if (a.type === 'playSearch') go('https://music.apple.com/search?term=' + q);
-    else if (a.type === 'navigate') go('https://maps.apple.com/?dirflg=d&daddr=' + q);
+    else if (a.type === 'navigate') go(`https://maps.apple.com/?dirflg=${a.mode === 'w' ? 'w' : 'd'}&daddr=` + q);
+    else if (a.type === 'emergency') help112();
     else if (a.type === 'mapSearch') go('https://maps.apple.com/?q=' + q);
     else if (a.type === 'keyPage') go('https://aistudio.google.com/apikey');
     else if (a.type === 'share') (navigator.share ? navigator.share({ text: a.q }) : navigator.clipboard.writeText(a.q)).catch(() => {});
@@ -209,6 +222,7 @@
     notify() {}, car() {}, btSettings() {}, keep(on) { want = on; if (on) hold(); else if (lock) lock.release(); },
     find(kind) { emit('found', { error: kind === 'contact' ? 'İnternet sayfası rehberi göremez, numarayı telefondan araman gerekiyor.' : no }); },
     location() { if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => emit('location', { lat: p.coords.latitude, lon: p.coords.longitude }), () => emit('location'), { maximumAge: 600000, timeout: 10000 }); else emit('location'); },
+    place() { if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => emit('place', { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy }), () => emit('place', null), { enableHighAccuracy: true, maximumAge: 15000, timeout: 25000 }); else emit('place', null); },
     getKey() { try { return localStorage.getItem('sohbetAnahtari') || ''; } catch (e) { return ''; } },
     setKey(k) { try { if (k) localStorage.setItem('sohbetAnahtari', k); else localStorage.removeItem('sohbetAnahtari'); } catch (e) { /* gizli pencere */ } },
     about() { const m = /iPhone OS ([\d_]+)/.exec(navigator.userAgent); return JSON.stringify({ phone: m ? 'iPhone, iOS ' + m[1].replace(/_/g, '.') : 'Tarayıcı', app: 'internet sayfası' }); }

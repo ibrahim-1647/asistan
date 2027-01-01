@@ -53,6 +53,8 @@
     quick(text) {
       const p = plain(text);
       if (this.ask || !p) return true;
+      if (this.ctx.road && this.ctx.road.peek(p)) return true;
+      if (near(p)) return true;
       const v = this.ctx.setVoice && voiceIntent(p);
       if (v && (!v.bare || this.wantVoice)) return true;
       if (this.ctx.log && /degistirdim|yaptirdim|degisti\b|bitiyor|yaz\b|kilometrede|ne zaman|kaldi|kac (km|kilometre)|yolculu|gecmis/.test(p) && this.ctx.log.peek(p)) return true;
@@ -83,6 +85,9 @@
       if (has(/^(sus|dur|yeter|tamam|kapat|sessiz ol|gorusuruz|konusmayi bitir)$/)) return { say: '', end: true };
       if (has(/tekrar (et|soyle)|bir daha soyle|ne dedin/)) return { say: this.last || 'Henüz bir şey söylemedim.', keep: true };
 
+      // Yolda yardım: kaza, yolda kalma, park, yakıt gideri
+      const road = this.ctx.road && await this.ctx.road.talk(p);
+      if (road) return road;
       // Araç defteri: bakım tarihleri, yolculuk, arıza geçmişi
       const note = this.ctx.log && this.ctx.log.talk(p);
       if (note && note.ask) { this.ask = async () => note.yes(); return { say: note.ask, listen: true }; }
@@ -122,8 +127,9 @@
       if (who) return { say: '', act: { type: 'dial', q: who } };
       let m = /^(.+?) (?:şarkısını |müziğini |parçasını )?(?:çal|dinlet)$/i.exec(text.trim().replace(/[.!?]+$/, ''));
       if (m) return { say: m[1] + ' açıyorum.', act: { type: 'playSearch', q: m[1] } };
-      m = /en yakin (.+?)(?: nerede| nereye| bul| goster| git\w*| gotur\w*|$)/.exec(p);
-      if (m) return { say: 'En yakın yerleri haritada açıyorum.', act: { type: 'mapSearch', q: nearest(m[1]) } };
+      const yer = near(p);
+      if (yer && /goster|nerede|neler|hangi|var mi|listele/.test(p)) return { say: `Yakındaki yerleri haritada açıyorum: ${yer}.`, act: { type: 'mapSearch', q: yer } };
+      if (yer) return { say: `Yakındaki ${yer} için yol tarifi açıyorum.`, act: { type: 'navigate', q: yer } };
       const dest = destination(text.trim().replace(/[.!?]+$/, ''));
       if (dest) return { say: dest + ' için yol tarifi açıyorum.', act: { type: 'navigate', q: dest } };
 
@@ -141,7 +147,7 @@
       if (has(/tesekkur|sag ?ol|eyvallah/)) return { say: 'Rica ederim, iyi yolculuklar.' };
       if (has(/nasilsin|naber/)) return { say: 'İyiyim, gözüm araçta. Sen yola bak, bana sor.' };
       if (has(/merhaba|selam|gunaydin|iyi aksamlar|\basistan\b/)) return { say: 'Buyur, seni dinliyorum.' };
-      if (has(/yardim|neler yap|ne yapabil|komutlar/)) return { say: 'Arabada gördüğün ışığı, duyduğun sesi, arızaları ve bakımı sorabilirsin. Müzik aç, sesi kıs, eve git, annemi ara diyebilirsin. Telefon çalınca da aç ya da meşgule at demen yeter.' };
+      if (has(/yardim|neler yap|ne yapabil|komutlar/)) return { say: 'Arabada gördüğün ışığı, duyduğun sesi, arızaları ve bakımı sorabilirsin. Müzik aç, sesi kıs, eve git, annemi ara diyebilirsin. En yakın benzinlik, buraya park ettim, kaza yaptım da de, yardımcı olurum. Telefon çalınca da aç ya da meşgule at demen yeter.' };
       return { say: 'Bunu anlayamadım. Arabadaki sesi, ışığı ya da sorunu anlatırsan yardımcı olurum.', keep: true, unknown: true };
     }
 
@@ -248,7 +254,26 @@
     if (bare !== w) return [bare];
     return [...new Set([w.replace(/(y|n)[ıiuü]$/i, ''), w.replace(/[ıiuüae]$/i, ''), w])].filter(x => x.length > 1).sort((a, b) => b.length - a.length).filter(x => x !== w).concat(w);
   }
+  // "En yakın benzinlik", "yakınlarda hastane var mı", "çekici bul": aranacak yer ya da null
+  const YER = /benzin(ci|lik|istasyon)?\w*|akaryakit|petrol|hastane\w*|acil servis|eczane\w*|otopark\w*|(oto )?servis\w*|tamirci\w*|lastikci\w*|cekici\w*|sarj istasyon\w*|(dinlenme )?tesis\w*|lokanta\w*|restoran\w*|market\w*|atm\w*|camii?\b|cami\w*|tuvalet\w*|oto yikama|polis merkezi|karakol\w*/;
+  function near(p) {
+    const m = /en yakin(?:daki)? (.+?)(?: nerede\w*| nereye| bul\w*| goster\w*| git\w*| gotur\w*| icin| yol tarifi| var mi|$)/.exec(p);
+    if (m) return nearest(m[1]);
+    const y = YER.exec(p);
+    return y && /yakin(im)?(lar)?(da|daki|larda)?\b|\bbul\b|\bgotur|\bgidelim|cevrede|buralarda/.test(p) && !/\bcam(i|lar|lari)? (ac|kapat)/.test(p) ? nearest(y[0]) : null;
+  }
   function nearest(x) {
+    if (/hastane|acil/.test(x)) return 'hastane';
+    if (/eczane/.test(x)) return 'eczane';
+    if (/cekici/.test(x)) return 'oto çekici';
+    if (/lastik/.test(x)) return 'lastikçi';
+    if (/tesis|mola/.test(x)) return 'dinlenme tesisi';
+    if (/yikama/.test(x)) return 'oto yıkama';
+    if (/lokanta|restoran|yemek/.test(x)) return 'lokanta';
+    if (/karakol|polis/.test(x)) return 'polis merkezi';
+    if (/tuvalet/.test(x)) return 'tuvalet';
+    if (/^cami/.test(x)) return 'cami';
+    if (/market/.test(x)) return 'market';
     if (/benzin|akaryakit|petrol|mazot/.test(x)) return 'benzin istasyonu';
     if (/servis|tamirci|usta/.test(x)) return 'oto servis';
     if (/otopark/.test(x)) return 'otopark';
@@ -262,5 +287,5 @@
     const m = /^(?:beni )?(.+?)['’]?(?:y|n)?(?:a|e) (?:git|götür|gidelim|gidiyoruz|yol tarifi|navigasyon)/i.exec(t);
     return m && m[1].length > 2 ? m[1].trim() : null;
   }
-  Object.assign(g, { Brain, faultSpeech, climateAdvice: climate, callIntent, voiceIntent, plainTr: plain });
+  Object.assign(g, { Brain, yakinYer: near, faultSpeech, climateAdvice: climate, callIntent, voiceIntent, plainTr: plain });
 })(typeof window !== 'undefined' ? window : globalThis);

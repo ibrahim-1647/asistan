@@ -42,6 +42,8 @@
     P.has = (kind, name) => new Promise(r => { once.found = d => r(d); N.find(kind, name); });
     P.key = { get: () => N.getKey() || null, set: k => N.setKey(k || '') };
     P.location = () => new Promise(r => { const t = setTimeout(() => r(null), 12000); once.location = d => { clearTimeout(t); r(d); }; N.location(); });
+    // Park yeri için kesin konum; kabuk desteklemiyorsa yaklaşık konumla yetin.
+    P.place = () => N.place ? new Promise(r => { const t = setTimeout(() => r(null), 30000); once.place = d => { clearTimeout(t); r(d); }; N.place(); }) : P.location();
     P.open = dev => new Promise((ok, no) => {
       const link = { send: s => N.send(s), close: () => N.close(), onData: null };
       h.data = s => link.onData && link.onData(s);

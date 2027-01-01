@@ -4,6 +4,7 @@
   const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
   let guide = null, hearing = null;
   const log = new Defter(store);
+  const road = new Yol(store, { place: () => Phone.place ? Phone.place() : Promise.resolve(null), odo: () => log.odo() });
   let state = 'off', link = null, demo = null, micOk = false, listening = false, busy = 0;
 
   // Kadran
@@ -77,7 +78,7 @@
     paint(); paintFaults(); carScreen(true);
     if (guide && guide.open) { if (s === 'connected') guide.tell(''); else if (s === 'connecting') guide.refresh(); }
     if (s === 'lost') { if (link) link.close(); link = null; say(text + '.'); }
-    if (s === 'connected') { clearTimeout(remindAt); if (!demo) remindAt = setTimeout(() => remind(true), 25000); }
+    if (s === 'connected') { clearTimeout(remindAt); if (!demo) { remindAt = setTimeout(() => remind(true), 25000); clearTimeout(skyCheck); skyCheck = setTimeout(watchSky, 60000); } }
     if (s === 'connected') setTimeout(paintFaults, 9000); // vermediği veriler ancak birkaç denemeden sonra belli olur
     keep();
   }
@@ -159,7 +160,7 @@
   }
 
   const car = new Car({
-    data() { paint(); carScreen(); if (real && !demo) log.tick({ rpm: car.get('rpm'), speed: car.get('speed'), coolant: car.get('coolant') }); },
+    data() { paint(); carScreen(); if (real && !demo) { log.tick({ rpm: car.get('rpm'), speed: car.get('speed'), coolant: car.get('coolant') }); const m = road.tick(car.get('speed')); if (m) tell('Mola zamanı', m); } },
     state(s, text) { if (s === 'lost' && !demo) dropped(); else setState(s, text); },
     faults(list, fresh) {
       if (real && !demo) log.seen(list);
@@ -174,20 +175,22 @@
 
   // Hava: sıcaklık önce aracın kendi sensöründen, yağış internetten. Konum yaklaşık olarak gönderilir.
   let sky = null, skyAt = 0;
+  let ahead = [];
   async function weather() {
     if (Phone.native && Date.now() - skyAt > 900000) {
       const l = await Phone.location();
       if (l) try {
         const c = new AbortController(); setTimeout(() => c.abort(), 8000);
-        const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${(+l.lat).toFixed(1)}&longitude=${(+l.lon).toFixed(1)}&current=temperature_2m,precipitation`, { signal: c.signal })).json();
-        sky = { temp: j.current.temperature_2m, rain: j.current.precipitation > 0 }; skyAt = Date.now();
+        const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${(+l.lat).toFixed(1)}&longitude=${(+l.lon).toFixed(1)}&current=temperature_2m,precipitation&hourly=temperature_2m,weather_code,wind_gusts_10m,visibility&forecast_hours=3`, { signal: c.signal })).json();
+        sky = { temp: j.current.temperature_2m, rain: j.current.precipitation > 0 }; skyAt = Date.now(); store.set('konumTamam', true);
+        const h = j.hourly || {}; ahead = (h.time || []).map((t, i) => ({ temp: h.temperature_2m[i], code: h.weather_code[i], gust: h.wind_gusts_10m[i], see: h.visibility && h.visibility[i] }));
       } catch (e) {}
     }
     const own = state === 'connected' ? car.get('outside') : undefined;
     const net = Date.now() - skyAt < 3600000 ? sky : null;
     return own !== undefined ? { temp: own, rain: !!(net && net.rain) } : net;
   }
-  const brain = new Brain({ car, connected: () => state === 'connected', weather, setVoice: askVoice, log });
+  const brain = new Brain({ car, connected: () => state === 'connected', weather, setVoice: askVoice, log, road });
 
   // Sohbet: aracın verisi ve telefonda yapılabilecek işler
   let later = [];
@@ -205,7 +208,7 @@
       if (no.length) L.push('Bu araç şunları vermiyor: ' + no.join(', '));
       L.push(!car.scanned ? 'Arıza kodları henüz okunamadı.' : car.faults.length ? 'Kayıtlı arızalar:' : 'Kayıtlı arıza yok.');
       car.faults.map(dtcInfo).forEach(f => L.push(`- ${f.code}, önem ${f.level}/3: ${f.text}. ${f.why ? 'Sık nedenleri: ' + f.why + '. ' : ''}${f.advice}`));
-      const own = log.brief(); if (own) L.push(own);
+      [log.brief(), road.brief()].forEach(x => { if (x) L.push(x); });
       if (car.pending.length) L.push('Kesinleşmemiş kodlar: ' + car.pending.join(', '));
       return L.join('\n');
     },
@@ -465,6 +468,34 @@
   };
   aiUi();
 
+  // Kendiliğinden söylenecekler: konuşma ya da telefon görüşmesi bitene kadar bekler.
+  function tell(title, text, n = 0) {
+    if (talking || listening || busy || inCall || ringing) { if (n < 20) setTimeout(() => tell(title, text, n + 1), 15000); return; }
+    Phone.notify && Phone.notify(title, text, false); say(text);
+  }
+  // Yoldayken yarım saatte bir hava tahminine bakar. Konum izni daha önce verilmediyse sormaz.
+  let skyCheck = 0;
+  async function watchSky() {
+    clearTimeout(skyCheck);
+    if (state !== 'connected' || demo) return;
+    skyCheck = setTimeout(watchSky, 1800000);
+    const own = car.get('outside'), rows = own === undefined ? [] : [{ temp: own, code: 0, gust: 0 }];
+    if (store.get('konumTamam')) { await weather(); if (Date.now() - skyAt < 3600000) rows.push(...ahead); }
+    const t = road.hava(rows); if (t) tell('Hava uyarısı', t);
+  }
+
+  function openYardim() {
+    const box = $('yaList'); box.textContent = '';
+    [['Kaza yaptım', 'hot'], ['Yolda kaldım', 'hot'], ['112\'yi ara', 'hot'], ['Konumumu gönder'], ['En yakın hastane'], ['En yakın benzinlik'], ['En yakın servis'], ['Çekici bul'], ['En yakın otopark'], ['Buraya park ettim'], ['Arabamı bul']].forEach(([t, c]) => { const b = el('button', c || '', t); b.type = 'button'; b.onclick = () => { $('yardim').close(); ask(t, /^(Kaza|Yolda)/.test(t)); }; box.append(b); });
+    $('yaPark').textContent = road.park ? `Son park yeri ${gunYaz(road.park.t, Date.now())} günü yazıldı. Telefondan çıkmaz.` : 'Park yeri yalnızca sen isteyince yazılır ve telefondan çıkmaz.';
+    $('yardim').showModal();
+  }
+  function giderUi() {
+    const box = $('gList'); box.textContent = ''; $('gSum').textContent = road.fuelText();
+    road.fuel.slice(0, 40).forEach((x, i) => { const r = el('div', 'row'), b = el('button', '', 'Sil'); b.type = 'button'; b.setAttribute('aria-label', `${sayiYaz(x.tl)} liralık kaydı sil`); b.onclick = () => { road.dropFuel(i); giderUi(); }; r.append(el('b', '', `${sayiYaz(x.tl)} lira${x.lt ? `, ${String(x.lt).replace('.', ',')} litre` : ''}`), el('small', '', gunYaz(x.t, Date.now()) + (x.km ? `, ${sayiYaz(x.km)} kilometrede` : '')), b); box.append(r); });
+  }
+  $('gAdd').onclick = () => { const t = Math.round(+$('gTl').value); if (!(t > 0)) { $('gTl').focus(); return; } road.addFuel(t, +$('gLt').value || null); $('gTl').value = $('gLt').value = ''; giderUi(); };
+
   // Bakım hatırlatma: arabadayken söyler, değilken yalnızca bildirim bırakır.
   let remindAt = 0;
   function remind(aloud) {
@@ -513,6 +544,8 @@
     const rate = $('vRate').selectedOptions[0].text.toLowerCase(), rows = [
       ['OBD2 cihazı', $('connText').textContent, 'M5 8h14l-2 8H7zM9 12h.1M12 12h.1M15 12h.1M12 16v4', $('conn').onclick],
       Phone.sound && ['Araba sesi ve ekranı', $('sndText').textContent, 'M4 10v4h4l5 4V6l-5 4zM17 9a4.5 4.5 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11', $('snd').onclick],
+      ['Yolda yardım', 'Kaza, yolda kalma, 112, park yeri', 'M12 3l9 16H3zM12 9v5M12 16.500v.1', openYardim],
+      ['Yakıt gideri', road.month().n ? `Bu ay ${sayiYaz(road.month().tl)} lira` : '"500 liralık benzin aldım" de, yazayım', 'M5 20V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v15M4 20h11M7 9h5M14 11h2a2 2 0 0 1 2 2v3a1.500 1.500 0 0 0 3 0V9l-3-3', () => { giderUi(); $('gider').showModal(); }],
       [`Bakım takvimi`, (() => { const d = log.due(), n = log.list().filter(x => x.now).length; return d.length ? `${d[0].n}: ${d[0].now.text}` : n ? `${n} kayıt, yaklaşan yok` : 'Yağ, muayene, sigorta hatırlatır'; })(), 'M5 6h14v14H5zM5 10.500h14M9 3.500v4M15 3.500v4M9 15l2 2 4-4', openBakim, log.due().length > 0],
       ['Yolculuklar', (T => T.n ? `Bugün ${Math.round(T.km)} kilometre, ${sureYaz(T.ms)}` : log.trips.length ? 'Son: ' + log.tripText(log.trips[0]) : 'Araca bağlıyken kendim kaydederim')(log.today()), 'M6 20c0-7 12-5 12-12a3 3 0 1 0-6 0c0 3 6 4 6 4M6 20a2 2 0 1 0 0-.1', openYol],
       Phone.wake && ['Dokunmadan konuş', !wakeOn ? 'Kapalı' : wakeBad ? 'Açılamadı, dokunup bak' : wakeText === 'Dinliyor' ? '"Hey asistan" demeni bekliyor' : 'Hazırlanıyor', 'M8 8a4 4 0 0 1 8 0c0 4-4 4.5-4 8a2.5 2.5 0 0 1-4.5 1.5M4 5a10 10 0 0 0 0 8', open('hands')],

@@ -17,6 +17,7 @@ Araç bilgisi:
 Yapabildiklerin:
 - Müzik, ses, yol tarifi, haritada arama, rehberden arama, uygulama açma, alarm ve hava durumu için araçların (tool) var. İstenince hemen kullan. Aracı kullanmadan "yaptım" deme; sonuç olumsuzsa söyle.
 - Cam, klima, kapı ve motoru kontrol edemezsin, çünkü araca bunun için modül takılı değil. İstenirse bunu tek cümleyle söyle ve klimada havaya uygun tasarruflu dereceyi öner.
+- Park yerini, yakıt giderini, bakım tarihlerini, 112'yi ve kaza adımlarını uygulama kendisi yönetir. Sorulursa "buraya park ettim", "500 liralık benzin aldım" ya da "kaza yaptım" demesini söyle, kaydettim deme.
 - Gelen telefonu uygulama kendisi sorar ve sürücünün sözüyle açar ya da meşgule atar.
 - Sürüşü tehlikeye atacak bir şey istenirse kısaca uyar ve güvenli yolu öner.`;
 
