@@ -92,7 +92,7 @@
           if (!y || !w.length || w.length > 6) { if (f.iki || w.length > 6) return null; this.flow = { k: 'araba', iki: true }; return { say: 'Yılıyla birlikte söyler misin? Örneğin Fiat Egea 2018.', listen: true }; }
           const v = { make: buyuk(w[0]), model: w.slice(1).join(' '), year: y[0] }; this.flow = { k: 'arabaOnay', v }; return { say: `${v.make} ${v.model} ${v.year}, doğru mu?`, listen: true };
         }
-        case 'arabaOnay': if (yes) { this.x.setForm(f.v); return { say: 'Tamam, aracını yazdım.' }; } return no ? { say: 'Tamam, yazmadım. Menü\'deki Deneme raporu sayfasında elle de yazabilirsin.' } : null;
+        case 'arabaOnay': if (yes) { this.x.setForm(f.v); return { say: 'Tamam, aracını yazdım.' }; } return no ? { say: 'Tamam, yazmadım. Menü\'deki Araç raporu sayfasında elle de yazabilirsin.' } : null;
         case 'acilis': {
           const v = /ariza/.test(p) ? 'ariza' : /hava/.test(p) ? 'hava' : /hic|yok|istemi/.test(p) ? 'yok' : null;
           if (!v) return no ? ertele() : null;
@@ -107,7 +107,7 @@
       return null;
     }
     boy(v) { this.d.uzun = v; this.save(); return { say: (v === 'kisa' ? 'Tamam, kısa konuşacağım.' : 'Tamam, daha ayrıntılı anlatacağım.') + (this.x.chat() ? '' : ' Bu ayar, her konuda sohbet açıkken işler.') }; }
-    not(t) { const d = this.d; d.istek = [{ t: gizle(t), at: this.now() }, ...d.istek].slice(0, 30); this.save(); return { say: 'Bunu not aldım. Şu an yapamam, sonraki sürüm için. Deneme raporunu gönderirken notlarımı da ekle dersen geliştirene ulaşır.' }; }
+    not(t) { const d = this.d; d.istek = [{ t: gizle(t), at: this.now() }, ...d.istek].slice(0, 30); this.save(); return { say: 'Bunu not aldım. Şu an yapamam, sonraki sürüm için. Araç raporunu gönderirken notlarımı da ekle dersen geliştirene ulaşır.' }; }
 
     /* Kullanıcının kendi başlattığı sözler */
     komut(p, raw) {
@@ -135,7 +135,7 @@
       const T = [[/(daha |biraz )?yavas konus/, 'hiz', -1], [/(daha |biraz )?hizli konus|cabuk konus/, 'hiz', 1], [/(daha |biraz )?(yuksek|sesli|gur) (sesle )?konus/, 'guc', 1], [/(daha |biraz )?(kisik|alcak|sessiz) (sesle )?konus/, 'guc', -1], [/(beni )?daha uzun (sure )?dinle|dinleme sure\w* uzat|sozumu kes(me|iyorsun)/, 'kulak', 1], [/dinleme sure\w* kisalt/, 'kulak', -1]].find(t => t[0].test(p));
       if (T && !/nasil/.test(p)) return () => ({ say: this.x.tune(T[1], T[2]) || 'Bu ayar burada yok.' });
       const a = /^(?:bana|benim adım|adım)\s+(.+?)(?:\s+(?:de|diye seslen|diye hitap et))?$/i.exec(temiz(raw));
-      if (a && (/^(benim adim|adim) /.test(p) || / (de|diye (seslen|hitap et))$/.test(p)) && a[1].split(' ').length <= 2 && !/\b(bir|sey|ne)\b/.test(plain(a[1]))) return () => { this.flow = { k: 'adOnay', v: buyuk(a[1]), iki: true }; return { say: `${buyuk(a[1])}, doğru mu anladım?`, listen: true }; };
+      if (a && !/^adim adim/.test(p) && (/^(benim adim|adim) /.test(p) || / (de|diye (seslen|hitap et))$/.test(p)) && a[1].split(' ').length <= 2 && !/\b(bir|sey|ne)\b/.test(plain(a[1]))) return () => { this.flow = { k: 'adOnay', v: buyuk(a[1]), iki: true }; return { say: `${buyuk(a[1])}, doğru mu anladım?`, listen: true }; };
       // Yeni özellik isteği: not alınır, yapılmış gibi söylenmez.
       const w = /^(?:şunu|bunu)?\s*(?:not al|geliştir)[:\s]+(.{6,})$/i.exec(temiz(raw)) || /^(.{6,}?)(?:\s+(?:özelliği\w*))?\s+(?:geliştir|geliştirilsin|diye not al|özelliği (?:ekle|eklensin|olsun))$/i.exec(temiz(raw));
       if (w) return () => this.not(w[1]);
@@ -145,8 +145,8 @@
     ekle(x, y) { const q = plain(x); this.d.soz = [{ x: temiz(x), y: temiz(y) }, ...this.d.soz.filter(s => plain(s.x) !== q)].slice(0, 50); this.save(); }
     /** Öğretilen söz söylendiyse yapılacak işler, yoksa null. */
     cevir(text) {
-      if (this.flow) return null;
-      const q = plain(text), s = this.d.soz.find(s => plain(s.x) === q);
+      if (this.flow && /^(ad|araba|istek)$/.test(this.flow.k)) return null;
+      const q = plain(text), s = this.d.soz.find(s => plain(s.x) === q); if (s) this.flow = null;
       return s ? s.y.split(/\s+(?:ve|sonra)\s+/i).map(temiz).filter(Boolean).slice(0, 4) : null;
     }
 

@@ -11,9 +11,14 @@
     '2F': ['fuel', 1, h => b(h, 0) * 100 / 255],
     '42': ['volt', 2, h => (b(h, 0) * 256 + b(h, 1)) / 1000],
     '46': ['outside', 1, h => b(h, 0) - 40],
-    '5C': ['oil', 1, h => b(h, 0) - 40]
+    '5C': ['oil', 1, h => b(h, 0) - 40],
+    // Yalnızca bir kural isterse sorulur (car.want), ekranı ve eski araçları yavaşlatmasın.
+    '11': ['throttle', 1, h => b(h, 0) * 100 / 255],
+    '1F': ['run', 2, h => (b(h, 0) * 256 + b(h, 1)) / 60],
+    '3C': ['cat', 2, h => (b(h, 0) * 256 + b(h, 1)) / 10 - 40],
+    '5E': ['rate', 2, h => (b(h, 0) * 256 + b(h, 1)) / 20]
   };
-  const FAST = ['0C', '0D'];
+  const FAST = ['0C', '0D'], EK = ['11', '1F', '3C', '5E'];
   const ERR = /NO DATA|UNABLE TO CONNECT|STOPPED|ERROR|BUFFER FULL|BUS BUSY|\?/;
 
   const ORDER = ['6', '7', '8', '9', '5', '4', '3', '1', '2'];
@@ -162,7 +167,7 @@
         if (messages(r).some(m => m.startsWith('41' + p1))) this.one = '1';
       }
       alive();
-      D.gives = this.pids.map(p => PIDS[p][0]);
+      D.gives = this.pids.filter(p => !EK.includes(p)).map(p => PIDS[p][0]);
       D.stage = 'bağlı';
       this.on.state('connected', 'Araca bağlı');
       this.loop(run);
@@ -220,7 +225,7 @@
     get(name) { return Date.now() - (this.at[name] || 0) < 15000 ? this.v[name] : undefined; }
 
     async loop(run) {
-      const fast = this.pids.filter(p => FAST.includes(p)), slow = this.pids.filter(p => !FAST.includes(p));
+      const fast = this.pids.filter(p => FAST.includes(p)), base = this.pids.filter(p => !FAST.includes(p) && !EK.includes(p)), slow = base;
       if (!slow.includes('42')) slow.push('RV');
       const D = this.diag, since = Date.now(), due = p => !(this.retry[p] > Date.now());
       let i = 0, turn = 0, nextScan = 0;
@@ -234,7 +239,8 @@
           let ok = false;
           for (const p of fast.filter(due)) ok = await this.readPid(p) || ok;
           // Yavaş değişen değerleri iki turda bir sor; hız ve devir daha sık yenilensin.
-          const s = fast.length && turn++ % 2 ? null : slow[i++ % slow.length];
+          const ek = this.pids.filter(p => EK.includes(p) && this.want && this.want.has(PIDS[p][0])), all = ek.length ? slow.concat(ek) : slow;
+          const s = fast.length && turn++ % 2 ? null : all[i++ % all.length];
           if (!s) { /* bu tur yalnızca hız ve devir */ } else if (s === 'RV') {
             const m = /(\d+\.\d+)V?/.exec(await this.elm.cmd('ATRV'));
             if (m && +m[1] > 5) this.put('volt', +m[1]); // bazı ucuz cihazlar hep 0 gösterir

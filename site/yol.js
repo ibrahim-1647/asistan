@@ -126,7 +126,8 @@
       const fuel = /\b(benzin|mazot|motorin|dizel|lpg|yakit|depo)\w*/;
       if (has(fuel)) {
         if (has(/(son|yakit|benzin)\w* (kaydi|kaydini|gideri|giderini) (sil|iptal)/)) return () => { const x = this.dropFuel(); return { say: x ? `Son yakıt kaydını sildim, ${sayiYaz(x.tl)} liraydı.` : 'Silinecek yakıt kaydı yok.' }; };
-        if (has(/gider|masraf|harca|(ne kadar|kac) (para|lira|tl)|para (gitti|verdim)/) && !has(/aldim|koydum|attim|doldur/)) return () => ({ say: this.fuelText(has(/gecen ay/) ? 1 : 0) });
+        if (has(/\d[\d.]* ?(lira|tl)\w*/) && has(/\b(verdim|verdik|harcadim|harcadik|odedim|odedik|tuttu|gitti)\b/) && !has(/ne kadar|kac/)) return () => this.fuelIn(p);
+        if (has(/gider|masraf|harca|(ne kadar|kac) (para|lira|tl)|para (gitti|verdim)|ne kadar (verdim|harcadim|tuttu|gitti)/) && !has(/aldim|koydum|attim|doldur/)) return () => ({ say: this.fuelText(has(/gecen ay/) ? 1 : 0) });
         if (has(/\b(aldim|aldik|koydum|koydurdum|attim|yaktim|doldurdum|doldurttum|yaz)\b/)) return () => this.fuelIn(p);
       }
       return null;

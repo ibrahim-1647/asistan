@@ -29,6 +29,12 @@ function iphone() {
   ok(await p.evaluate(() => !acts.some(a => a.type === 'message')), 'onaydan önce bir şey açılmadı');
   await say(p, 'gönder'); await p.waitForFunction(() => acts.some(a => a.type === 'message'), null, { timeout: 9000 }).catch(() => {});
   const a = await p.evaluate(() => acts.find(a => a.type === 'message')); ok(a && a.q === 'Ayşe Yılmaz' && a.app === 'sms' && /oradayım/.test(a.text), 'mesaj ekranı hazırlandı', JSON.stringify(a));
+  // 1.2: kural kurma, tamirci, cam kartı ve iPhone'a uygun sözler
+  for (const [söz, re, ad] of [['hararet 100 derecenin üstüne çıkınca haber ver', 'Kurayım mı', 'kural soruldu'], ['evet', 'Kurdum', 'kural kuruldu'], ['camları kapat', 'kart bağlı değil|kartı bağlı değil', 'cam için neden ve seçenek söylendi'], ['hayır', 'Tamam', 'seçenek kapandı'], ['tamirci bul', '.', 'tamirci arandı']]) {
+    await p.evaluate(() => { said.length = 0; }); await p.evaluate(() => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); const b = [...document.querySelectorAll('nav button')].find(x => /Sohbet/.test(x.textContent)); if (b) b.click(); });
+    const i = p.locator('#text'); await i.fill(söz); await i.press('Enter'); s = await until(p, re); ok(!/^GELMEDİ/.test(s), ad, s); await p.waitForTimeout(500);
+  }
+  ok(await p.evaluate(() => acts.some(a => a.type === 'mapSearch')), 'harita açıldı', await p.evaluate(() => JSON.stringify(acts.slice(-2))));
   const w = await open(() => { Object.defineProperty(Navigator.prototype, 'bluetooth', { configurable: true, value: { requestDevice: async () => { throw new Error('yok'); } } }); window.said = []; speechSynthesis.speak = u => { if (u.text) said.push(u.text); setTimeout(() => u.onend && u.onend(), 20); }; });
   await w.evaluate(() => { window.acts = []; const o = WebBridge.act; WebBridge.act = j => { acts.push(JSON.parse(j)); }; });
   await w.waitForTimeout(600);

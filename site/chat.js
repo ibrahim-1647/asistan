@@ -16,7 +16,9 @@ Araç bilgisi:
 
 Yapabildiklerin:
 - Müzik, ses, yol tarifi, haritada arama, rehberden arama, uygulama açma, alarm ve hava durumu için araçların (tool) var. İstenince hemen kullan. Aracı kullanmadan "yaptım" deme; sonuç olumsuzsa söyle.
-- Cam, klima, kapı ve motoru kontrol edemezsin, çünkü araca bunun için modül takılı değil. İstenirse bunu tek cümleyle söyle ve klimada havaya uygun tasarruflu dereceyi öner.
+- Yapamadığın bir şey istenirse "yapamam" deyip bırakma: nedenini tek cümleyle söyle, gerçekten yapabildiğin iki üç kısa seçenek sun ve hangisini istediğini sor. Yapamadığını yapmış gibi söyleme. Puan, fiyat ya da "en iyi usta" uydurma.
+- Sürücü bir koşula bağlı kalıcı iş isterse (sıcaklık, hız, saat, kilometre olunca haber ver, hatırlat, müzik aç) kural_kur aracını kullan.
+- Cam, klima, kapı ve motoru kontrol edemezsin, bunları uygulama kendisi yönetir. İstenirse "camı aç" ya da "klimayı aç" demesini söyle, yaptım deme. Klimada havaya uygun tasarruflu dereceyi öner.
 - Park yerini, yakıt giderini, bakım tarihlerini, 112'yi ve kaza adımlarını uygulama kendisi yönetir. Sorulursa "buraya park ettim", "500 liralık benzin aldım" ya da "kaza yaptım" demesini söyle, kaydettim deme.
 - Gelen telefonu uygulama kendisi sorar ve sürücünün sözüyle açar ya da meşgule atar.
 - Sürüşü tehlikeye atacak bir şey istenirse kısaca uyar ve güvenli yolu öner.`;
@@ -33,6 +35,7 @@ Yapabildiklerin:
     ['kisi_ara', 'Rehberdeki kişiyi bulur. Uygulama sürücüden sesli onay alınca aramayı başlatır, sen ayrıca onay sorma.', S({ ad: str('Rehberdeki ad') })],
     ['uygulama_ac', 'Telefonda kurulu bir uygulamayı açar, araç markasının uygulaması dahil.', S({ ad: str('Uygulama adı') })],
     ['alarm_kur', 'Telefonda alarm kurar.', S({ saat: { type: 'integer', description: '0-23' }, dakika: { type: 'integer', description: '0-59' }, not: str('Kısa ad') }, ['saat', 'dakika'])],
+    ['kural_kur', 'Koşul olunca kendiliğinden yapılacak iş kurar. Uygulama kuralı sürücüye okuyup onay alır. Araca komut, arama ve mesaj kurulamaz.', S({ cumle: str('Tek cümle, tam bu kalıplarla: "hararet 100 derecenin üstüne çıkınca haber ver", "hız 120 geçince yavaşla de", "her 2 saatte bir mola ver de", "saat 18:30\'da eve git de", "400 kilometre sonra yakıt al de", "araca bağlanınca müzik aç". Veriler: hararet, yağ sıcaklığı, dış sıcaklık, yakıt yüzde, akü volt, devir, hız, motor yükü') })],
     ['hava_durumu', 'Bulunulan yerdeki sıcaklığı ve yağışı verir.', S({})]
   ].map(([name, description, schema]) => ({ name, description, schema }));
 

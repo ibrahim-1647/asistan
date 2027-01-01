@@ -7,9 +7,9 @@
   const clean = s => String(s).replace(/([0-9A-F]{2}[:-]){5}[0-9A-F]{2}/gi, '(adres silindi)').replace(/[\w-]{30,}/g, '(uzun kod silindi)');
 
   // form: {make, model, year, note}, about: {phone, app}, trial: {dev, link[], diag, fail, use{}}
-  function buildReport(form, about, trial, ben) {
+  function buildReport(form, about, trial, ben, kontrol) {
     const L = [], D = trial && trial.diag, use = trial && trial.use || {};
-    L.push('ARAÇ ASİSTANI DENEME RAPORU', '', `Araç: ${form.make} ${form.model}, ${form.year}`, `Telefon: ${about.phone}`, `Uygulama: ${about.app}`);
+    L.push('ARAÇ ASİSTANI ARAÇ RAPORU', '', `Araç: ${form.make} ${form.model}, ${form.year}`, `Telefon: ${about.phone}`, `Uygulama: ${about.app}`);
     if (!trial) L.push('', 'Bu telefonda henüz gerçek araca bağlanma denenmedi.');
     else {
       L.push(`OBD2 cihazı: ${trial.dev.name || 'adsız'}, ${trial.dev.kind === 'ble' ? 'Bluetooth LE' : 'eski Bluetooth'}${D && D.adapter ? ', ' + D.adapter : ''}`, '');
@@ -36,7 +36,8 @@
     if (use.local) L.push('Telefonun içindeki ses: ' + use.local);
     if (use.msg) L.push(`Gelen mesaj: ${use.msg} kez haber verdi, ${use.msgSent || 0} cevap gönderdi`);
     if (use.calls) L.push(`Gelen arama: ${use.calls} kez, sesle yönetilen ${use.callOk || 0}`);
-    if (form.note) L.push('', 'Deneyenin notu: ' + form.note);
+    if (form.note) L.push('', 'Not: ' + form.note);
+    if (kontrol) L.push('', kontrol);
     if (ben) L.push('', ben);
     if (trial) {
       L.push('', 'TEKNİK KISIM');
