@@ -28,3 +28,9 @@ jobs:
           cd site && git init -q -b gh-pages && git add -A
           git -c user.name=yayin -c user.email=yayin@users.noreply.github.com commit -qm "Yayın ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages
+      - name: Yayındaki sayfayı dene
+        run: |
+          u=https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          for i in $(seq 40); do curl -fsS "${u}sw.js?$i" | cmp -s - site/sw.js && break; sleep 5; done
+          curl -fsS "${u}sw.js?son" | cmp - site/sw.js
+          node deneme/mikrofon.deneme.js "$u"

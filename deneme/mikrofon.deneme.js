@@ -1,6 +1,6 @@
-// Ses tanımayı Chromium'da kayıtlı bir Türkçe cümleyle dener ("Arabada arıza var mı?"): node deneme/mikrofon.deneme.js <site klasörü>
+// Ses tanımayı Chromium'da kayıtlı bir Türkçe cümleyle dener ("Arabada arıza var mı?"): node deneme/mikrofon.deneme.js <site klasörü ya da https adresi>
 const http = require('http'), fs = require('fs'), path = require('path'), { chromium } = require('playwright');
-const dir = path.resolve(process.argv[2]);
+const live = /^https:/.test(process.argv[2]) && process.argv[2], dir = path.resolve(process.argv[2]);
 const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = path.join(dir, path.normalize(u === '/' ? 'index.html' : u)); fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { 'content-type': { html: 'text/html', js: 'text/javascript', css: 'text/css' }[f.split('.').pop()] || 'application/octet-stream' }); r.end(d); }); });
 (async () => {
   await new Promise(r => srv.listen(0, '127.0.0.1', r));
@@ -11,7 +11,7 @@ const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = pat
     delete window.webkitSpeechRecognition; delete window.SpeechRecognition;
     Object.defineProperty(Navigator.prototype, 'bluetooth', { configurable: true, value: { requestDevice: async () => { throw new Error('yok'); } } });
   });
-  await p.goto(`http://127.0.0.1:${srv.address().port}/`);
+  await p.goto(live || `http://127.0.0.1:${srv.address().port}/`);
   await p.click('#setup .x');
   await p.evaluate(() => { const on = window.onNative; window.seen = []; window.onNative = (t, d) => { seen.push([t, d]); on(t, d); }; });
   const t0 = Date.now();
