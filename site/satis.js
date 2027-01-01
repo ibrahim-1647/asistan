@@ -13,6 +13,9 @@
   const AD = { sohbet: 'Her konuda sohbet', kural: 'Kendi kuralların', mesaj: 'Mesajları sesle okuma', arama: 'Aramaları sesle yönetme', gecmis: 'Yolculuk geçmişi', teshis: 'Adım adım arıza bulma', ariza_gecmisi: 'Arıza geçmişi', usta_ozeti: 'Ustaya gönderilecek özet', masraf_ozeti: 'Aylık masraf özeti', gider: 'Yakıt gideri', bakim: 'Bakım takvimi', usta: 'Usta ve otopark bulma', sesler: 'Ek sesler' };
   const para = n => String(Math.round(n * 100) / 100).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   const fiyat = k => (k.tur === 'ay' ? 'ayda ' : k.tur === 'yil' ? (k.yenilenir ? 'yılda ' : '12 ay için ') : 'bir kez ') + para(k.fiyat) + ' TL';
+  // Açılış fiyatı: eski fiyat gibi gösterilmez, yalnızca sonra ne olacağı yazılır (üstü çizili fiyat ve indirim sözü yok).
+  const acilis = k => k.acilis && k.acilis.sonra > k.fiyat ? `Açılış fiyatı ${para(k.fiyat)} TL. ${k.acilis.adet} müşteriden sonra ${para(k.acilis.sonra)} TL.` : '';
+  const soyle = k => acilis(k) ? `${k.ad}, bir kez ödenir. ${acilis(k)}` : `${k.ad}, ${fiyat(k)}.`;
   const DENE = 14 * 86400000, SUS = 30 * 86400000;
   const gecerli = k => k && /^[a-z0-9_-]+$/.test(k.id) && k.ad && k.fiyat > 0 && /^(tek|ay|yil)$/.test(k.tur);
 
@@ -57,18 +60,18 @@
       if (is === 'al' && !k) return { say: `Hangi paketi istersin? ${this.list.map(x => x.ad).join(', ')}.`, listen: true };
       this.son = k.id;
       if (this.var(k.id)) return { say: `${k.ad} sende zaten açık.` };
-      if (is === 'liste') return { say: `${k.ad}, ${fiyat(k)}. ${k.kisa} Almak istersen "bunu satın al" de.`, listen: true };
+      if (is === 'liste') return { say: `${soyle(k)} ${k.kisa} Almak istersen "bunu satın al" de.`, listen: true };
       return this.iste(k);
     }
     /** Fiyatı söyler, onayı ekranda ve araç dururken alır. Sesle onay para harcamaz. */
     iste(k) {
-      const e = k.gerekir && !this.var(k.gerekir) && this.list.find(x => x.id === k.gerekir); if (e) { this.son = e.id; return { say: `${k.ad} paketi için önce ${e.ad} gerekiyor. ${e.ad}, ${fiyat(e)}. Önce onu almak istersen "bunu satın al" de.`, listen: true }; }
-      const h = this.x.hareket(); if (h === 'git') { this.bekleyen = k.id; return { say: `${k.ad}, ${fiyat(k)}. Ödemeyi sürerken yapmayalım. Araç durunca onay ekranını açarım.` }; }
-      if (h === '?') { this.soru = k.id; return { say: `${k.ad}, ${fiyat(k)}. Araç şu an duruyor mu?`, listen: true }; }
+      const e = k.gerekir && !this.var(k.gerekir) && this.list.find(x => x.id === k.gerekir); if (e) { this.son = e.id; return { say: `${k.ad} paketi için önce ${e.ad} gerekiyor. ${soyle(e)} Önce onu almak istersen "bunu satın al" de.`, listen: true }; }
+      const h = this.x.hareket(); if (h === 'git') { this.bekleyen = k.id; return { say: `${soyle(k)} Ödemeyi sürerken yapmayalım. Araç durunca onay ekranını açarım.` }; }
+      if (h === '?') { this.soru = k.id; return { say: `${soyle(k)} Araç şu an duruyor mu?`, listen: true }; }
       return this.onay(k);
     }
     onay(k) {
-      this.bekleyen = null; return { say: `${k.ad}, ${fiyat(k)}. ${k.tur !== 'tek' && k.yenilenir ? 'Sen bırakana kadar yenilenir. ' : ''}Onay ekranını açıyorum, istersen oradan onayla.`, is: 'onay', paket: k.id };
+      this.bekleyen = null; return { say: `${soyle(k)} ${k.tur !== 'tek' && k.yenilenir ? 'Sen bırakana kadar yenilenir. ' : ''}Onay ekranını açıyorum, istersen oradan onayla.`, is: 'onay', paket: k.id };
     }
     /** Sürerken istenen satın alma: araç durunca bir kez. */
     durdu() { if (!this.bekleyen || this.x.hareket() !== 'dur') return null; const k = this.list.find(x => x.id === this.bekleyen); this.bekleyen = null; return k && !this.var(k.id) ? k : null; }
@@ -89,5 +92,5 @@
     birak(id) { const a = { ...this.alinan }; delete a[id]; this.x.set('alinan', a); this.x.degisti && this.x.degisti(); }
     async geri() { let L = []; try { L = await this.odeme.geri(); } catch (e) { return { say: 'Satın aldıklarına bakamadım, internetini kontrol et.' }; } L.filter(i => this.list.some(k => k.id === i)).forEach(i => this.yaz(i)); const n = L.length || Object.keys(this.alinan).length; return { say: n ? 'Satın aldıkların açık.' : 'Daha önce satın alınmış bir paket bulamadım.' }; }
   }
-  Object.assign(g, { Magaza, DenemeOdeme, paketFiyat: fiyat, OZELLIK_AD: AD });
+  Object.assign(g, { Magaza, DenemeOdeme, paketFiyat: fiyat, paketAcilis: acilis, OZELLIK_AD: AD });
 })(typeof window !== 'undefined' ? window : globalThis);

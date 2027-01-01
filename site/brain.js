@@ -84,8 +84,9 @@
       return { say: h.say, listen: true };
     }
     async think(p, text) {
-      const { car } = this.ctx, has = re => re.test(p);
+      const { car, cihazsiz: cz } = this.ctx, has = re => re.test(p);
       const val = (k, f) => {
+        if (cz && cz.acik) return cz.deger(k);
         if (!this.ctx.connected()) return { say: 'Şu an araca bağlı değilim. Önce OBD2 cihazına bağlan.', need: 'obd' };
         const v = car.get(k);
         return { say: v !== undefined ? f(v) : car.lacks(k) ? 'Bu araç bu bilgiyi OBD2 üzerinden vermiyor. Aracın kendi göstergesine bakman gerekiyor.' : 'Bu bilgi şu an gelmedi, birazdan tekrar sor.' };
@@ -129,6 +130,10 @@
       if (v && v.ask) { this.wantVoice = true; return { say: 'Kadın sesi mi olsun, erkek sesi mi?', listen: true }; }
       if (v && (!v.bare || wanted)) return { say: this.ctx.setVoice(v) };
 
+      // OBD2 cihazı olmadan kullanım ve servisin söylediği arıza kodu
+      const yok = cz && cz.talk(p);
+      if (yok) { if (yok.konu) this.topic = yok.konu; return yok; }
+
       // Arıza ve bakım
       if (has(/\b(ariza|hata|check|motor isig|motor lamba)/) && has(/\b(sil|temizle|sondur)/)) return this.clear();
       if (car.faults.length && has(/\bneden|\bniye|\bnicin|sebeb|sebep|kaynakli|yuzunden/) && (this.topic === 'faults' || has(/ariza|hata|isig|lamba/))) return this.why();
@@ -138,6 +143,7 @@
       if (has(/\b(ariza|hata|check|motor isig|motor lamba)/)) {
         return this.faults();
       }
+      if (cz && cz.acik && has(/devam ed\w* mi|surebilir mi|yola cikabilir/)) return { say: 'Kırmızı bir ışık yanıyorsa devam etme, güvenli bir yerde dur. Sarı ışıkta sakin sürerek servise gidebilirsin. Hangi ışığın yandığını ya da ne duyduğunu söyle, ona göre daha net söyleyeyim.', listen: true };
       if (has(/devam ed|surebilir mi|yola cik(abil|ay|sam)|ne yapmali|ne yapayim|ciddi mi|tehlikeli mi/) && (this.topic === 'faults' || car.faults.length)) return this.advice();
       if (has(/\bbakim|servise git/)) return this.maintenance();
       if (has(/(telefon|arama|cagri)\w* (ac|cevapla|yanitla|reddet|kapat|mesgul)|mesgule at/)) return { say: 'Şu an çalan bir telefon yok. Telefon çalınca aç ya da meşgule at demen yeter.' };
@@ -213,6 +219,7 @@
 
     faults() {
       const { car } = this.ctx;
+      if (this.ctx.cihazsiz && this.ctx.cihazsiz.acik) return this.ctx.cihazsiz.ariza();
       if (!this.ctx.connected()) return { say: 'Arızalara bakmam için önce OBD2 cihazına bağlanmam gerekiyor.', need: 'obd' };
       if (!car.scanned) return { say: 'Arıza kodlarını henüz okuyamadım. Birazdan tekrar sor.' };
       this.topic = 'faults';
@@ -238,7 +245,7 @@
       return { say: (f.level === 3 ? 'Devam etme. ' : f.level === 2 ? 'Yavaş ve dikkatli kullan, en kısa sürede servise götür. ' : 'Acil değil, gidebilirsin ama ihmal etme. ') + f.advice };
     }
     clear() {
-      if (!this.ctx.connected()) return { say: 'Araca bağlı değilim, arıza silemem.' };
+      if (!this.ctx.connected()) return { say: this.ctx.cihazsiz && this.ctx.cihazsiz.acik ? 'Arıza kaydını silmek için OBD2 cihazı gerekiyor. Servis de silebilir, ama önce nedenine baktır.' : 'Araca bağlı değilim, arıza silemem.' };
       if (!this.ctx.car.faults.length) return { say: 'Silinecek kayıtlı arıza yok.' };
       this.ask = async () => {
         try {
@@ -251,7 +258,7 @@
     maintenance() {
       const f = this.ctx.car.faults;
       if (this.ctx.connected() && f.length) return { say: `Evet, bakım gerekiyor. ${faultSpeech(f)}` };
-      return { say: (this.ctx.connected() ? 'Kayıtlı arıza yok. ' : 'Araca bağlı değilim, arızalara bakamadım. ') + 'Yağ değişim zamanını araçtan okuyamıyorum, bakım kitapçığındaki kilometreye göre yaptır.' };
+      return { say: (this.ctx.connected() ? 'Kayıtlı arıza yok. ' : this.ctx.cihazsiz && this.ctx.cihazsiz.acik ? '' : 'Araca bağlı değilim, arızalara bakamadım. ') + 'Yağ değişim zamanını araçtan okuyamıyorum, bakım kitapçığındaki kilometreye göre yaptır.' };
     }
     async weather(p = '') {
       const w = await this.ctx.weather();
@@ -275,6 +282,7 @@
       return { say: `${pre}Dışarısı ${r0(w.temp)} derece. ${far}${a.text}${son}`, listen };
     }
     summary() {
+      if (this.ctx.cihazsiz && this.ctx.cihazsiz.acik) return this.ctx.cihazsiz.ozet();
       if (!this.ctx.connected()) return { say: 'Araca bağlı değilim. Bağlanınca durumunu söylerim.' };
       const { car } = this.ctx, s = [], c = car.get('coolant'), v = car.get('volt'), f = car.get('fuel');
       s.push(!car.scanned ? 'Arızaları henüz okuyamadım.' : car.faults.length ? `${car.faults.length} arıza var: ${car.faults.map(x => dtcInfo(x).text).slice(0, 2).join(', ')}.` : 'Kayıtlı arıza yok.');

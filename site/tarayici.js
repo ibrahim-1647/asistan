@@ -206,8 +206,37 @@
     else if (a.type === 'emergency') help112();
     else if (a.type === 'message') location.href = a.app === 'whatsapp' ? 'https://wa.me/?text=' + encodeURIComponent(a.text || '') : 'sms:?&body=' + encodeURIComponent(a.text || '');
     else if (a.type === 'mapSearch') go('https://maps.apple.com/?q=' + q);
+    else if (a.type === 'permission' && /^(location|gps)$/.test(a.q)) track(true, true);
     else if (a.type === 'keyPage') go('https://aistudio.google.com/apikey');
     else if (a.type === 'share') (navigator.share ? navigator.share({ text: a.q }) : navigator.clipboard.writeText(a.q)).catch(() => {});
+  }
+
+  // Cihazsız kullanım: hız telefonun konumundan. Konumun kendisi buradan çıkmaz. Sayfa ekranda değilken ölçülemez.
+  let iz = 0, izNo = null, izinVar = false;
+  function track(on, ask) {
+    const geo = navigator.geolocation, n = ++iz;
+    if (izNo !== null) { geo.clearWatch(izNo); izNo = null; }
+    if (!on) return;
+    if (!geo) { emit('hizYok', 'off'); return; }
+    let son = null;
+    const basla = () => {
+      if (n !== iz) return;
+      izNo = geo.watchPosition(p => {
+        if (n !== iz) return;
+        izinVar = true;
+        const c = p.coords; let v = typeof c.speed === 'number' && c.speed >= 0 ? c.speed * 3.6 : null;
+        if (v === null && son) {
+          const s = (p.timestamp - son.t) / 1000, r = Math.PI / 180, x = (c.longitude - son.lon) * r * Math.cos(c.latitude * r), y = (c.latitude - son.lat) * r;
+          if (s >= 0.5 && s < 10) v = Math.hypot(x, y) * 6371000 / s * 3.6;
+        }
+        son = { t: p.timestamp, lat: c.latitude, lon: c.longitude };
+        emit('hiz', { kmh: v === null ? null : Math.round(v * 10) / 10, acc: Math.round(c.accuracy) });
+      }, e => { if (n === iz && (e.code === 1 || (e.code === 2 && !son))) { track(false); emit('hizYok', e.code === 1 ? 'denied' : 'off'); } }, { enableHighAccuracy: true, maximumAge: 0 });
+    };
+    if (ask || izinVar) { basla(); return; }
+    // İzin penceresi kendiliğinden açılmasın; önce verilmiş mi bak.
+    const yok = () => { if (n === iz) emit('hizYok', 'denied'); };
+    if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then(s => s.state === 'granted' ? basla() : yok(), yok); else yok();
   }
 
   // Sürerken ekran kapanmasın.
@@ -220,7 +249,7 @@
     cannot: { volume: 'İnternet sayfası telefonun sesini değiştiremez. Yandaki tuşu kullan.', media: no, alarm: no, messages: 'İnternet sayfası gelen mesajları okuyamaz. SMS\'leri telefona kurulan uygulama okuyabilir.' },
     pickTo: true,
     hears: !!(SR || (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && g.WebAssembly)), listen, stopListening, speak, hush() { now = null; if (S) S.cancel(); }, patience(ms) { patience = ms; },
-    scan, devices() { emit('devices', [...seen.values()].map(row)); }, open(id) { open(id); }, send, close() { if (link) drop(link); }, act,
+    scan, devices() { emit('devices', [...seen.values()].map(row)); }, open(id) { open(id); }, send, close() { if (link) drop(link); }, act, track,
     notify() {}, car() {}, btSettings() {}, keep(on) { want = on; if (on) hold(); else if (lock) lock.release(); },
     find(kind) { emit('found', { error: kind === 'contact' ? 'İnternet sayfası rehberi göremez, numarayı telefondan araman gerekiyor.' : no }); },
     location() { if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => emit('location', { lat: p.coords.latitude, lon: p.coords.longitude }), () => emit('location'), { maximumAge: 600000, timeout: 10000 }); else emit('location'); },

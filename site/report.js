@@ -8,10 +8,11 @@
 
   // form: {make, model, year, note}, about: {phone, app}, trial: {dev, link[], diag, fail, use{}}
   function buildReport(form, about, trial, ben, kontrol) {
-    const L = [], D = trial && trial.diag, use = trial && trial.use || {};
+    const L = [], D = trial && trial.diag, use = trial && trial.use || about.use || {};
     L.push('ARAÇ ASİSTANI ARAÇ RAPORU', '', `Araç: ${form.make} ${form.model}, ${form.year}`, `Telefon: ${about.phone}`, `Uygulama: ${about.app}`);
-    if (!trial) L.push('', 'Bu telefonda henüz gerçek araca bağlanma denenmedi.');
-    else {
+    if (about.kip) L.push('Kullanım: ' + about.kip);
+    if (!trial && !about.kip) L.push('', 'Bu telefonda henüz gerçek araca bağlanma denenmedi.');
+    else if (trial) {
       L.push(`OBD2 cihazı: ${trial.dev.name || 'adsız'}, ${trial.dev.kind === 'ble' ? 'Bluetooth LE' : 'eski Bluetooth'}${D && D.adapter ? ', ' + D.adapter : ''}`, '');
       L.push('Sonuç: ' + (D ? STAGE[D.stage] : 'Cihaza Bluetooth ile bağlanılamadı'));
       if (trial.fail) L.push('Ekrandaki hata: ' + trial.fail);

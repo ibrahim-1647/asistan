@@ -111,6 +111,7 @@
     oner(r) {
       if (r.hata) return { say: `${r.hata} ${r.oner}`.trim(), zor: r.zor };
       const k = r.kural, eksik = [k.kosul.v, ...k.isler.map(a => a.v)].find(v => v && this.x.yok(v));
+      if (this.x.cihazsiz && this.x.cihazsiz() && (eksik || k.kosul.k === 'ariza')) return { say: 'Bu kural motorun bilgisini istiyor, onu da ancak OBD2 cihazı takılıyken görürüm. Cihazsızken hız, süre, saat ya da kilometreyle kural kurabilirim.' };
       if (eksik) return { say: `Bu araç ${VERI[eksik][0].toLocaleLowerCase('tr')} bilgisini OBD2'den vermiyor, o yüzden bu kuralı kuramam. ${eksik === 'fuel' ? 'Onun yerine depoyu doldurunca "400 kilometre sonra yakıt al de" dersen kilometreyle hatırlatırım.' : 'Motor sıcaklığı, hız, devir, akü, süre ya da kilometreyle kurabilirim.'}` };
       this.bekle = { k: 'onay', kural: k };
       return { say: `Anladığım şu: ${kuralYaz(k)}.${k.kosul.k === 'saat' || k.kosul.k === 'sure' ? ' Bu, uygulama açıkken çalışır.' : ''} Kurayım mı?`, listen: true };

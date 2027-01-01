@@ -31,7 +31,7 @@
       <button type="button" id="health"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="healthIcon" d=""/></svg><span><b id="healthText"></b><small id="healthMore"></small></span></button>
       <div class="quick" id="quick"></div>
       <div id="demo" hidden>
-        <span>Deneme aracı, veriler gerçek değil</span>
+        <span id="demoAd">Deneme aracı, veriler gerçek değil</span>
         <button type="button" id="dFault">Arıza çıkar</button><button type="button" id="dHot">Hararet yaptır</button><button type="button" id="dPark">Aracı durdur</button>
       </div>
     </div>
@@ -80,6 +80,7 @@
   <details id="more" hidden><summary>Diğer Bluetooth cihazları (teyp, kulaklık)</summary><div id="others"></div></details>
   <button type="button" id="scan" class="go" hidden>Yakındaki cihazları ara</button>
   <button type="button" id="btSet" hidden>Bluetooth ayarlarını aç</button>
+  <button type="button" id="noObd">Cihazım yok, onsuz kullan</button>
   <button type="button" id="useDemo">Araçsız dene</button>
   <button type="button" id="cut" hidden>Bağlantıyı kes</button>
 </dialog>
@@ -208,6 +209,7 @@
   <p class="fine"><b>Telefonda kalanlar:</b> araç verileri, arızalar, yolculuklar, bakım ve yakıt kayıtları, kuralların, asistanın hakkında öğrendikleri ve gelen mesajlar. Uygulamayı silersen bunlar da silinir.</p>
   <p class="fine"><b>Konuşman:</b> "Hey asistan" telefonun içinde dinlenir. Sonrasında söylediklerini telefonun ses tanıması yazıya çevirir, bunun için Google'a ya da Apple'a gidebilir.</p>
   <p class="fine"><b>Her konuda sohbet açıksa:</b> yazdıkların, söylediklerin ve aracının o anki verileri, anahtarını aldığın yapay zekâ hizmetine gider. Kapalıysa gitmez.</p>
+  <p class="fine"><b>Cihazsız kullanımda hız:</b> telefonun konumundan telefonda hesaplanır. Nerede olduğun kaydedilmez ve gönderilmez, yolculukta yalnızca kilometre ve süre yazılır.</p>
   <p class="fine"><b>Hava durumu:</b> yaklaşık konumun Open-Meteo'ya gider. Yol tarifi ve yer arama harita uygulamanda açılır.</p>
   <p class="fine"><b>Araç raporu:</b> yalnızca sen paylaşırsan, senin seçtiğin kişiye gider.</p>
   <h3>Kullanılan yazılımlar</h3>
@@ -226,7 +228,7 @@
 </dialog>
 <dialog id="paketler">
   <h2>Paketler</h2>
-  <p id="pDeneme" class="uyari">Satış henüz başlamadı. Buradaki satın alma bir denemedir, para çekilmez ve kart istenmez. Fiyatlar da kesin değil.</p>
+  <p id="pDeneme" class="uyari">Satış henüz başlamadı. Buradaki satın alma bir denemedir, para çekilmez ve kart istenmez.</p>
   <div id="pList"></div>
   <label class="check" id="pProvaBox"><input type="checkbox" id="pProva"> Satıştaki gibi dene, paketi alınmayan özellikleri kilitle</label>
   <p id="pMsg" role="status"></p>
@@ -265,6 +267,6 @@
   <p id="rMsg" role="status"></p>
   <button type="button" id="rSend" class="go">Raporu paylaş</button>
 </dialog>
-<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="defter.js"></script><script src="yol.js"></script><script src="brain.js"></script><script src="usta.js"></script><script src="kural.js"></script><script src="cozum.js"></script><script src="modul.js"></script><script src="mesaj.js"></script><script src="yardim.js"></script><script src="tanis.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="report.js"></script><script src="kontrol.js"></script><script src="teshis.js"></script><script src="masraf.js"></script><script src="paketler.js"></script><script src="satis.js"></script><script src="lisanslar.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kestirme.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
+<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="defter.js"></script><script src="yol.js"></script><script src="brain.js"></script><script src="usta.js"></script><script src="kural.js"></script><script src="cozum.js"></script><script src="modul.js"></script><script src="mesaj.js"></script><script src="yardim.js"></script><script src="tanis.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="cihazsiz.js"></script><script src="report.js"></script><script src="kontrol.js"></script><script src="teshis.js"></script><script src="masraf.js"></script><script src="paketler.js"></script><script src="satis.js"></script><script src="lisanslar.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kestirme.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
 </body>
 </html>

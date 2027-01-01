@@ -23,17 +23,35 @@
   ];
   $('reads').append(...READS.map(r => { const d = el('div'); d.append(el('dt', '', r[0]), el('dd', '', '–')); return d; }));
 
+  // OBD2 cihazı olmadan kullanım: hız telefonun konumundan gelir, motor verisi hiç gösterilmez.
+  const surus = new Surus();
+  let izde = false, izHata = '', izDeneme = null;
+  const yalin = () => store.get('cihazsiz') === true && state !== 'connected' && state !== 'connecting';
+  const hizi = () => state === 'connected' ? car.get('speed') : yalin() ? surus.hiz : undefined;
+  const seyir = () => state === 'connected' || (yalin() && (inCar || surus.suruyor));
+  const sureKisa = ms => { const d = Math.round(ms / 60000); return d < 60 ? d + ' dk' : `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`; };
+  const YALIN = [
+    ['Bugün', () => { const k = log.today().km; return (k < 10 ? String(Math.round(k * 10) / 10).replace('.', ',') : Math.round(k)) + ' km'; }],
+    ['Yolda', () => sureKisa(log.today().ms)],
+    ['Dışarı', () => sky && Date.now() - skyAt < 3600000 ? Math.round(sky.temp) + '°C' : '–'],
+    ['Bakım', () => { const d = log.due(); return d.length ? (d[0].now.late ? 'geçti' : 'yakın') : log.list().some(x => x.now) ? 'tamam' : 'yaz'; }, v => v === 'geçti']
+  ];
+  const izNotu = () => izHata === 'denied' ? 'konum izni kapalı' : izHata === 'off' ? 'konum kapalı' : !Phone.track && !izDeneme ? 'hız alınamıyor' : surus.hiz === undefined ? 'konum bekleniyor' : 'telefondan';
+
   function paint() {
-    const live = state === 'connected', sp = live ? car.get('speed') : undefined, rp = live ? car.get('rpm') : undefined;
+    const live = state === 'connected', az = yalin(), sp = hizi(), rp = live ? car.get('rpm') : undefined;
     $('speed').textContent = sp === undefined ? '–' : Math.round(sp);
     $('needle').style.transform = `rotate(${ang(sp || 0)}deg)`;
     $('spArc').setAttribute('d', sp > 1 ? arc(-120, ang(sp), 116) : '');
-    $('rpmText').textContent = rp === undefined ? '– devir' : (Math.round(rp / 50) * 50) + ' devir';
+    document.body.classList.toggle('yalin', az);
+    $('rpmText').textContent = az ? izNotu() : rp === undefined ? '– devir' : (Math.round(rp / 50) * 50) + ' devir';
     const f = Math.min((rp || 0) / 7000, 1);
     $('rpmArc').setAttribute('d', f > .01 ? arc(-120, -120 + 240 * f, 136) : '');
     $('rpmArc').classList.toggle('hi', rp > 5500);
     READS.forEach((r, i) => {
-      const v = live ? r[1]() : undefined, d = $('reads').children[i];
+      const v = live ? r[1]() : undefined, d = $('reads').children[i], Y = az && YALIN[i];
+      d.firstChild.textContent = (Y || r)[0];
+      if (Y) { const x = Y[1](); d.lastChild.textContent = x; d.classList.toggle('bad', !!(Y[2] && Y[2](x))); return; }
       d.lastChild.textContent = v !== undefined ? r[2](v) : live && car.lacks(r[4]) ? 'yok' : '–';
       d.classList.toggle('bad', v !== undefined && r[3](v));
     });
@@ -44,14 +62,16 @@
     const box = $('faults'), on = state === 'connected', F = on && car.scanned ? car.faults.map(dtcInfo).sort((a, b) => b.level - a.level) : [];
     box.textContent = ''; pastFaults();
     let t, m = '', ic = 'off', lv = 0;
-    if (!on) { t = state === 'connecting' ? 'Bağlanıyorum' : 'Araca bağlı değil'; m = stateText || 'Bağlanmak için dokun'; }
+    const az = yalin();
+    if (az) { t = 'Işık mı yandı, ses mi geliyor?'; m = 'Dokun, birlikte bakalım'; ic = 'bad'; }
+    else if (!on) { t = state === 'connecting' ? 'Bağlanıyorum' : 'Araca bağlı değil'; m = stateText || 'Bağlanmak için dokun'; }
     else if (!car.scanned) { t = 'Arızalara bakıyorum'; ic = 'ok'; }
     else if (F.length) { t = F.length === 1 ? 'Bir arıza var' : F.length + ' arıza var'; m = F[0].text; ic = 'bad'; lv = F[0].level; }
     else { t = 'Kayıtlı arıza yok'; m = car.pending.length ? 'Kesinleşmemiş bir şüphe var' : 'Kontrol edildi'; ic = 'ok'; }
     $('healthText').textContent = t; $('healthMore').textContent = m; $('healthMore').hidden = !m; $('healthIcon').setAttribute('d', ICON[ic]); $('health').className = 'l' + lv;
     $('badge').hidden = !F.length; $('badge').textContent = F.length;
     $('rescan').hidden = !on;
-    if (!F.length) box.append(el('p', '', t + '.'));
+    if (az) isikUi(box); else if (!F.length) box.append(el('p', '', t + '.'));
     F.forEach(f => {
       const a = el('article', 'l' + f.level), top = el('b', '', LEVEL[f.level]), acts = el('div', 'acts');
       top.append(el('span', '', f.code));
@@ -63,6 +83,15 @@
     const no = on ? ['speed', 'rpm', 'coolant', 'fuel', 'outside'].filter(k => car.lacks(k)).map(k => DATA_NAMES[k]) : [];
     if (no.length) box.append(el('p', 'none', 'Bu araç OBD2 üzerinden şunları vermiyor: ' + no.join(', ') + '.'));
   }
+  /** Cihazsızken arıza yardımı şoförün gördüğünden başlar. */
+  function isikUi(box) {
+    const ac = s => { const b = el('button'); b.type = 'button'; b.onclick = () => ask(s); return b; }, G = el('div', 'isik'), C = el('div', 'belirti'), o = el('button', 'wide', 'OBD2 cihazı bağla');
+    box.append(el('h3', '', 'Hangi ışık yanıyor?'));
+    IKAZ_ISIKLARI.forEach(([, ad, soz, lv, d]) => { const b = ac(soz); b.className = 'l' + lv; b.innerHTML = icon(d); b.append(el('span', '', ad)); G.append(b); });
+    BELIRTILER.forEach(s => { const b = ac(s); b.textContent = s; C.append(b); });
+    o.type = 'button'; o.onclick = () => $('conn').onclick();
+    box.append(G, el('p', 'fine', 'Kırmızı ışık: dur ve bak. Sarı ışık: yakında servise göster.'), el('h3', '', 'Ne oluyor?'), C, el('p', 'fine', 'Arıza kodlarını okumak için OBD2 cihazı gerekir. Servisin söylediği kodu bana sorabilirsin: "P0221 ne demek".'), o);
+  }
   function pastFaults() {
     const box = $('past'), H = log.history().filter(x => !(state === 'connected' && car.faults.includes(x.code))); box.textContent = '';
     if (!H.length) return;
@@ -73,11 +102,14 @@
   function setState(s, text) {
     state = s; stateText = text ? text + '.' : '';
     $('conn').className = 'tie' + (s === 'connected' ? ' on' : s === 'lost' ? ' lost' : s === 'connecting' ? ' busy' : '');
-    $('connText').textContent = s === 'connected' ? (demo ? 'Deneme aracı' : 'Bağlı') : s === 'connecting' ? 'Bağlanıyor' : s === 'lost' ? 'Koptu' : 'Bağlan';
-    $('demo').hidden = !(demo && s === 'connected');
+    $('connText').textContent = s === 'connected' ? (demo ? 'Deneme aracı' : 'Bağlı') : s === 'connecting' ? 'Bağlanıyor' : s === 'lost' ? 'Koptu' : yalin() ? 'Cihazsız' : 'Bağlan';
+    $('demo').hidden = !(demo && s === 'connected') && !(izDeneme && yalin());
+    $('demoAd').textContent = izDeneme ? 'Deneme sürüşü, hız gerçek değil' : 'Deneme aracı, veriler gerçek değil'; ['dFault', 'dHot', 'dPark'].forEach(i => { $(i).hidden = !demo; });
+    if (s === 'connected' && !demo && store.get('cihazsiz')) { store.set('cihazsiz', false); surus.bitir(); tell('OBD2 cihazı bağlandı', 'OBD2 cihazı bağlandı. Artık motorun verilerini ve arıza kodlarını da okuyorum.'); }
+    izle();
     paint(); paintFaults(); carScreen(true);
     if (guide && guide.open) { if (s === 'connected') guide.tell(''); else if (s === 'connecting') guide.refresh(); }
-    yolculuk(s === 'connected'); if (s === 'connected' && !demo) modBagla();
+    yolculuk(seyir()); if (s === 'connected' && !demo) modBagla();
     if (s === 'lost') { if (link) link.close(); link = null; say(text + '.'); }
     if (s === 'connected') { clearTimeout(remindAt); if (!demo) { remindAt = setTimeout(() => remind(true), 25000); clearTimeout(skyCheck); skyCheck = setTimeout(watchSky, 60000); } }
     if (s === 'connected') setTimeout(paintFaults, 9000); // vermediği veriler ancak birkaç denemeden sonra belli olur
@@ -115,7 +147,7 @@
   $('live').onclick = () => go('talk');
   // Geri tuşu: önce açık pencereyi kapat, sonra Sürüş'e dön; ikisi de yoksa uygulama arka plana geçer.
   window.goBack = () => { if (guide && guide.open) { guide.back(); return true; } const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true; } if (document.body.dataset.page !== 'drive') { go('drive'); return true; } return false; };
-  $('health').onclick = () => { if (state === 'off' || state === 'lost') $('conn').onclick(); else go('faults'); };
+  $('health').onclick = () => { if (yalin()) go('faults'); else if (state === 'off' || state === 'lost') $('conn').onclick(); else go('faults'); };
   $('rescan').onclick = async () => { const b = $('rescan'); b.disabled = true; b.textContent = 'Bakıyorum'; try { await car.scan(); } catch (e) { write('it', 'Arızalar okunamadı, biraz sonra tekrar dene.'); } b.disabled = false; b.textContent = 'Arızalara yeniden bak'; paintFaults(); };
 
   // Konuşma sırası: aynı anda tek cümle. Acil uyarı sıradakileri keser.
@@ -155,6 +187,7 @@
   function carScreen(now) {
     if (!now && Date.now() - carAt < 5000) return;
     carAt = Date.now();
+    if (yalin()) { const rows = YALIN.map(r => `${r[0]}: ${r[1]()}`).filter(x => !/–$/.test(x)); Phone.car('Araç Asistanı', rows.join('  '), rows, talking); return; }
     if (state !== 'connected') { Phone.car('Araç Asistanı', state === 'lost' ? 'Araçla bağlantı koptu' : 'Araca bağlı değil', [], talking); return; }
     const rows = READS.map(r => { const v = r[1](); return v === undefined ? '' : `${r[0]}: ${r[2](v)}`; }).filter(Boolean);
     const f = !car.scanned ? 'Arızalara bakılıyor' : car.faults.length ? 'Arıza: ' + car.faults.map(c => dtcInfo(c).text).join(', ') : 'Kayıtlı arıza yok';
@@ -219,7 +252,8 @@
   }
   $('mAra').onclick = () => { $('mState').textContent = 'Arıyorum, birkaç saniye sürer.'; Phone.devices(); Phone.scan(); };
   $('mSil').onclick = () => { store.set('modul', null); modul.kapat(); clearTimeout(modTm); modErr = ''; modUi(); };
-  const brain = new Brain({ car, modul, teshis: { peek: p => teshis.peek(p), talk: p => teshis.talk(p) }, masraf: { peek: p => masraf.peek(p), talk: p => masraf.talk(p) }, depo: store, connected: () => state === 'connected', weather, setVoice: askVoice, log, road, me: { peek: p => me.peek(p), talk: (p, t) => me.talk(p, t) }, kural: { peek: (p, t) => kural.peek(p, t), talk: (p, t) => kural.talk(p, t) }, usta: { peek: p => usta.peek(p), talk: p => usta.talk(p), sonraki: () => usta.sonraki() }, help: { peek: p => help.peek(p), talk: p => help.talk(p), engel: id => help.engel(id) } });
+  const cihazsiz = new Cihazsiz({ get: k => store.get(k), set: (k, v) => store.set(k, v), acik: yalin, bagli: () => state === 'connected', hiz: () => surus.hiz, bugun: () => log.today(), hava: async () => store.get('konumTamam') ? weather() : null, ac: () => cihazsizAc() });
+  const brain = new Brain({ car, modul, cihazsiz, teshis: { peek: p => teshis.peek(p), talk: p => teshis.talk(p) }, masraf: { peek: p => masraf.peek(p), talk: p => masraf.talk(p) }, depo: store, connected: () => state === 'connected', weather, setVoice: askVoice, log, road, me: { peek: p => me.peek(p), talk: (p, t) => me.talk(p, t) }, kural: { peek: (p, t) => kural.peek(p, t), talk: (p, t) => kural.talk(p, t) }, usta: { peek: p => usta.peek(p), talk: p => usta.talk(p), sonraki: () => usta.sonraki() }, help: { peek: p => help.peek(p), talk: p => help.talk(p), engel: id => help.engel(id) } });
   // Yönlendirme: her özelliğin nasıl kullanıldığı, neyin eksik olduğu ve hangi ayarın açılacağı.
   const show = id => () => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $(id).showModal(); };
   const help = new Yardim({
@@ -231,7 +265,7 @@
   });
   const usta = new Usta({ faults: () => state === 'connected' ? car.faults : [], araba: () => { const f = store.get('form'); return !demo && f && f.make ? `${f.make} ${f.model} ${f.year}` : ''; }, values: () => READS.map(r => { const v = r[1](); return v === undefined ? '' : `${r[0]} ${r[2](v)}`; }).filter(Boolean) });
   // Paketler ve satın alma. Teklif yalnızca kullanıcı kilitli bir şey istediğinde söylenir, sürüşte kendiliğinden çıkmaz.
-  const magaza = new Magaza({ get: k => store.get(k), set: (k, v) => store.set(k, v), hareket: () => state === 'connected' && car.get('speed') !== undefined ? (car.get('speed') > 0 ? 'git' : 'dur') : inCar || state === 'connected' ? '?' : 'dur', degisti: () => { if ($('paketler').open) openPaketler(); menuUi(); } }, window.PAKETLER, window.Odeme);
+  const magaza = new Magaza({ get: k => store.get(k), set: (k, v) => store.set(k, v), hareket: () => hizi() !== undefined ? (hizi() > 0 ? 'git' : 'dur') : inCar || state === 'connected' ? '?' : 'dur', degisti: () => { if ($('paketler').open) openPaketler(); menuUi(); } }, window.PAKETLER, window.Odeme);
   // Sözün hangi paketli özelliği istediği. Güvenlikle ilgili hiçbir söz buraya girmez.
   function istenenOzellik(text) {
     const p = plainTr(text); if (!magaza.kilitli || brain.ask || road.flow || mail.busy || /kaza|yolda kal|112|imdat|cekici|hastane/.test(p)) return '';
@@ -256,12 +290,12 @@
       const d = el('div', 'paket' + (k.id === vurgu ? ' one' : '')), v = magaza.var(k.id), x = el('button', v ? '' : 'go', v ? (k.tur === 'ay' ? 'Aboneliği bırak' : 'Açık') : 'Satın al'); x.type = 'button'; x.disabled = v && k.tur !== 'ay';
       x.onclick = () => { if (!v) { if (k.gerekir && !magaza.var(k.gerekir)) { $('pMsg').textContent = `${k.ad} için önce ${magaza.list.find(t => t.id === k.gerekir).ad} paketini alman gerekiyor.`; $('pMsg').scrollIntoView({ block: 'center' }); return; } return openOnay(k); } if (magaza.odeme.yonet) magaza.odeme.yonet(k); else { magaza.birak(k.id); $('pMsg').textContent = `${k.ad} bırakıldı.`; } };
       const u = el('ul'); k.icerik.forEach(i => u.append(el('li', '', i)));
-      d.append(el('h3', '', k.ad), el('p', 'buyuk', paketFiyat(k)), el('p', '', k.kisa), u, x); b.append(d);
+      d.append(el('h3', '', k.ad), el('p', 'buyuk', paketFiyat(k)), ...(paketAcilis(k) ? [el('p', 'fine', paketAcilis(k) + ' Satın aldığın andaki fiyat geçerlidir.')] : []), el('p', '', k.kisa), u, x); b.append(d);
     });
     if (!$('paketler').open) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('paketler').showModal(); }
   }
   function openOnay(k) {
-    const D = magaza.odeme.deneme; $('oAd').textContent = k.ad; $('oFiyat').textContent = paketFiyat(k); $('oKisa').textContent = k.kisa; $('oMsg').textContent = '';
+    const D = magaza.odeme.deneme; $('oAd').textContent = k.ad; $('oFiyat').textContent = paketFiyat(k); $('oKisa').textContent = [paketAcilis(k), k.kisa].filter(Boolean).join(' '); $('oMsg').textContent = '';
     $('oIcerik').textContent = ''; k.icerik.forEach(i => $('oIcerik').append(el('li', '', i)));
     $('oSart').textContent = (k.tur === 'tek' ? 'Bir kez ödenir, yenilenmez.' : k.yenilenir ? `Sen bırakana kadar her ${k.tur === 'ay' ? 'ay' : 'yıl'} yenilenir.` : 'Süre bitince kendiliğinden yenilenmez, yeniden para çekilmez.') + (D ? ' Bu bir deneme: para çekilmez, kart istenmez.' : '');
     $('oAl').textContent = D ? 'Denemeyi onayla' : `${paketFiyat(k)} öde`; $('oAl').disabled = false;
@@ -279,10 +313,10 @@
   const teshis = new Teshis({ ariza: () => state === 'connected' && car.faults.length ? car.faults.map(dtcInfo).sort((a, b) => b.level - a.level)[0] : null, hareket: () => magaza.x.hareket() });
   const masraf = new Masraf({ get: k => store.get(k), set: (k, v) => store.set(k, v) }, geri => road.month(geri));
   window.nedenGizli = () => false;
-  const kontrol = new Kontrol({ get: k => store.get(k), set: (k, v) => store.set(k, v) }, () => ({ wake: !!Phone.wake, calls: !!Phone.calls, read: !!Phone.messages, car: !!Phone.setCar, kart: !!store.get('modul'), onego: !Phone.ios }));
+  const kontrol = new Kontrol({ get: k => store.get(k), set: (k, v) => store.set(k, v) }, () => ({ wake: !!Phone.wake, calls: !!Phone.calls, read: !!Phone.messages, car: !!Phone.setCar, kart: !!store.get('modul'), onego: !Phone.ios, cihazsiz: yalin() }));
   // Kullanıcının kurduğu kurallar
   let kTm = 0;
-  const kural = new Kurallar({ get: k => store.get(k), set: (k, v) => { store.set(k, v); clearTimeout(kTm); kTm = setTimeout(kSync, 0); }, oku: k => state === 'connected' ? car.get(k) : undefined, yok: k => state === 'connected' && car.lacks(k), still: () => still(), yap: kuralYap });
+  const kural = new Kurallar({ get: k => store.get(k), set: (k, v) => { store.set(k, v); clearTimeout(kTm); kTm = setTimeout(kSync, 0); }, oku: k => k === 'speed' ? hizi() : state === 'connected' ? car.get(k) : undefined, cihazsiz: yalin, yok: k => state === 'connected' ? car.lacks(k) : yalin() && k !== 'speed', still: () => still(), yap: kuralYap });
   const kSync = () => { car.want = kural.istenen(); if ($('kurallar').open) openKurallar(); if (document.body.dataset.page === 'menu') menuUi(); };
   function kuralYap(k, text, dene) {
     const de = (b, t) => tell(b, t, 0, 2000); // hız uyarısı gecikirse işe yaramaz: şoför konuşmuyorsa dinlemeyi kes
@@ -331,7 +365,7 @@
     }
   });
   // Yalnızca araç dururken. Araca bağlı değilken sürülüp sürülmediği bilinemez: arabada sayılıyorsa sorma.
-  const still = () => state === 'connected' ? car.get('speed') === 0 : !inCar;
+  const still = () => state === 'connected' ? car.get('speed') === 0 : yalin() && surus.hiz !== undefined ? surus.hiz === 0 : !inCar && !surus.suruyor;
   let heardAt = Date.now();
   async function meSay(r) { if (!r) return; const f = me.flow; await say(r.say); if (r.listen && me.flow === f && f && micOk) startMic(); }
   setInterval(() => {
@@ -343,7 +377,7 @@
   let hiAt = 0;
   async function greet() {
     const k = me.d.acilis; if (demo || Date.now() - hiAt < 1800000) return; hiAt = Date.now();
-    if (k === 'ariza') say((me.ad ? `Merhaba ${me.ad}. ` : '') + (car.faults.length ? 'Kayıtlı arıza: ' + car.faults.map(c => dtcInfo(c).text).join(', ') + '.' : 'Kayıtlı arıza yok, iyi yolculuklar.'));
+    if (k === 'ariza') say((me.ad ? `Merhaba ${me.ad}. ` : '') + (yalin() ? 'İyi yolculuklar. Bir ışık yanarsa bana anlat.' : car.faults.length ? 'Kayıtlı arıza: ' + car.faults.map(c => dtcInfo(c).text).join(', ') + '.' : 'Kayıtlı arıza yok, iyi yolculuklar.'));
     else if (k === 'hava') { const w = await weather(); if (w) say((me.ad ? `Merhaba ${me.ad}. ` : '') + `Dışarısı ${Math.round(w.temp)} derece. İyi yolculuklar.`); }
   }
   function openMe() {
@@ -371,13 +405,13 @@
     });
     if (!$('nasil').open) $('nasil').showModal();
   }
-  Phone.on('perms', () => { if ($('nasil').open) { const d = $('nList').querySelector('details[open]'); openHelp(d ? d.dataset.id : ''); } });
 
   // Sohbet: aracın verisi ve telefonda yapılabilecek işler
   let later = [];
   const chat = new Chat({
     snapshot() {
       const L = [`Tarih: ${new Date().toLocaleString('tr-TR', { dateStyle: 'full', timeStyle: 'short' })}`];
+      if (yalin()) { L.push('OBD2 cihazı yok: motor verisi, yakıt ve arıza kodu bilinmiyor, bunlar için tahmin yürütme. Şoförün anlattığı ışık ve belirtiye göre yardım et.'); if (surus.hiz !== undefined) L.push(`Hız (telefonun konumundan): ${Math.round(surus.hiz)} km/sa`); const f = store.get('form'); if (f && f.make) L.push(`Araç: ${f.make} ${f.model} ${f.year}`); [me.brief(), log.brief(), road.brief()].forEach(x => { if (x) L.push(x); }); return L.join('\n'); }
       if (state !== 'connected') return L.concat('Araca bağlı değil, canlı veri yok.').join('\n');
       if (demo) L.push('Bu bir deneme aracı, veriler gerçek değil.');
       const f = store.get('form');
@@ -438,7 +472,7 @@
     if (a.type === 'kural') { say(a.say).then(() => { if (kural.bekle && micOk) startMic(); }); return; }
     if (a.type === 'contact') { confirmCall(a.q); return; }
     const screen = !['volume', 'media'].includes(a.type);
-    if (screen && document.hidden && Phone.wake && !Phone.about().overlay) { say(Phone.ios ? 'Bunu açamadım, çünkü şu an ekranda değilim. Beni ekrana getirip tekrar söyle.' : 'Bunu açamadım, çünkü şu an ekranda değilim. Menüde "Araba sesi ve ekranı"ndan kendiliğinden açılma iznini verirsen açabilirim.'); return; }
+    if (screen && document.hidden && Phone.wake && !Phone.about().overlay) { say('Bunu açamadım, çünkü şu an ekranda değilim. Menüde "Araba sesi ve ekranı"ndan kendiliğinden açılma iznini verirsen açabilirim.'); return; }
     Phone.act(a);
   }
 
@@ -490,7 +524,7 @@
   const mail = new Mesaj();
   let mailAt = 0;
   const canMail = () => Phone.messages && magaza.acik('mesaj') && store.get('msgs') === true && Phone.messages.state() === 'on';
-  const mailNow = () => state === 'connected' || hold() || inCar || !document.hidden;
+  const mailNow = () => seyir() || hold() || inCar || !document.hidden;
   Phone.on('message', m => { if (!canMail() || !mailNow()) return; mail.gelen(m); mailSoon(1200); });
   function mailSoon(ms) { clearTimeout(mailAt); mailAt = setTimeout(mailNext, ms); }
   async function mailNext() {
@@ -657,7 +691,7 @@
   Phone.on('carAsk', t => ask(t));
   Phone.on('carPlay', () => { if (micOk && (!document.hidden || hold())) { if (!listening) $('mic').onclick(); } else ask('Aracın durumu nasıl?'); });
   Phone.on('carStop', () => { turn++; chat.stop(); silence(); if (listening) stopMic(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && listening && !hold() && !ringing) stopMic(); wakeSync(); if (!document.hidden && Phone.native) { handsUi(); msgUi(); if (guide && guide.open) { Phone.devices(); guide.refresh(); } } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && listening && !hold() && !ringing) stopMic(); wakeSync(); if (!document.hidden) izHata = ''; izle(); if (!document.hidden && Phone.native) { handsUi(); msgUi(); if (guide && guide.open) { Phone.devices(); guide.refresh(); } } });
   Phone.micReady.then(ok => { micOk = ok; $('mic').hidden = !ok; });
   $('form').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (t) { $('text').value = ''; ask(t); } };
   const chip = (t, f) => { const b = el('button', '', t); b.type = 'button'; b.onclick = f; $('chips').append(b); return b; };
@@ -705,11 +739,11 @@
     });
   }
   Phone.on('noVoice', () => { write('it', 'Telefonda Türkçe konuşma sesi yok, bu yüzden yalnızca yazıyorum. Menüde "Asistanın sesi"nden Türkçe ses paketini aç.'); });
-  Phone.on('devices', l => { showDevs(l); carList(); if (guide) guide.refresh(); });
+  Phone.on('devices', l => { showDevs(l); cihazGordum(); carList(); if (guide) guide.refresh(); });
   Phone.on('scanEnd', msg => { $('scan').disabled = false; $('scan').textContent = 'Yakındaki cihazları ara'; if (msg) $('sheetHelp').textContent = msg; if (guide && guide.open && guide.busy && state !== 'connecting') guide.tell(msg || (seen.size ? 'Listeden OBD2 cihazını seç.' : 'Cihaz bulunamadı. Takılı mı, kontak açık mı? Tekrar ara.')); });
   $('conn').onclick = () => {
     const on = state === 'connected' || state === 'connecting';
-    $('cut').hidden = !on; $('useDemo').hidden = !!demo;
+    $('cut').hidden = !on; $('useDemo').hidden = !!demo; $('noObd').hidden = (on && !demo) || yalin();
     $('sheetHelp').textContent = Phone.ios ? 'Bluetooth LE destekleyen OBD2 cihazını araca tak, kontağı aç ve yakındaki cihazları ara. Eski tip Bluetooth cihazlar iPhone ile çalışmaz.' : Phone.native ? 'OBD2 cihazını araca tak, kontağı aç. Cihaz listede yoksa ara ya da Bluetooth ayarlarından eşleştir (şifre genelde 1234).' : 'Gerçek araca bağlanmak için telefona kurulan uygulama gerekir. Burada deneme aracını kullanabilirsin.';
     $('scan').hidden = !Phone.native; $('btSet').hidden = !Phone.native || Phone.ios;
     if (Phone.native) Phone.devices();
@@ -724,6 +758,7 @@
     d.addEventListener('close', () => { if (document.body.dataset.page === 'menu') menuUi(); });
   });
   $('cut').onclick = () => { $('sheet').close(); disconnect(); };
+  $('noObd').onclick = () => { $('sheet').close(); cihazsizAc(); say('Tamam, cihazsız kullanıyoruz. Hızını ve yolculuğunu telefondan alırım. Bir ışık yanarsa bana anlat.'); };
   const startDemo = () => connect(async () => new DemoLink(), true);
   $('useDemo').onclick = startDemo;
   $('auto').checked = store.get('auto') !== false;
@@ -757,9 +792,9 @@
   let skyCheck = 0;
   async function watchSky() {
     clearTimeout(skyCheck);
-    if (state !== 'connected' || demo) return;
+    if (!seyir() || demo) return;
     skyCheck = setTimeout(watchSky, 1800000);
-    const own = car.get('outside'), rows = own === undefined ? [] : [{ temp: own, code: 0, gust: 0 }];
+    const own = state === 'connected' ? car.get('outside') : undefined, rows = own === undefined ? [] : [{ temp: own, code: 0, gust: 0 }];
     if (store.get('konumTamam')) { await weather(); if (Date.now() - skyAt < 3600000) rows.push(...ahead); }
     const t = road.hava(rows); if (t) tell('Hava uyarısı', t);
   }
@@ -776,6 +811,60 @@
     road.fuel.slice(0, 40).forEach((x, i) => { const r = el('div', 'row'), b = el('button', '', 'Sil'); b.type = 'button'; b.setAttribute('aria-label', `${sayiYaz(x.tl)} liralık kaydı sil`); b.onclick = () => { road.dropFuel(i); giderUi(); }; r.append(el('b', '', `${sayiYaz(x.tl)} lira${x.lt ? `, ${String(x.lt).replace('.', ',')} litre` : ''}`), el('small', '', gunYaz(x.t, Date.now()) + (x.km ? `, ${sayiYaz(x.km)} kilometrede` : '')), b); box.append(r); });
   }
   $('gAdd').onclick = () => { const t = Math.round(+$('gTl').value); if (!(t > 0)) { $('gTl').focus(); return; } road.addFuel(t, +$('gLt').value || null); $('gTl').value = $('gLt').value = ''; giderUi(); };
+
+  // Cihazsız kullanım: telefonun hızını izle. Ekran kapalıyken yalnızca yolculukta sürer.
+  function cihazsizAc() {
+    store.set('cihazsiz', true);
+    if (state !== 'off') disconnect();
+    if (!Phone.native) denemeSurusu(true);
+    setState('off', ''); izle(true); menuUi();
+  }
+  function izle(sor) {
+    const on = yalin() && (inCar || !document.hidden || surus.suruyor);
+    if (!Phone.track || (on === izde && !sor) || (on && izHata && !sor)) return; // izin yoksa durmadan yeniden deneme
+    izde = on; if (on) izHata = ''; Phone.track(on, !!sor);
+  }
+  Phone.on('hiz', d => {
+    if (!yalin()) return;
+    const ilk = surus.hiz === undefined, once = surus.suruyor;
+    izHata = ''; surus.gel(d);
+    if (ilk && surus.hiz !== undefined) { use.hiz = 1; store.set('konumTamam', true); if (Date.now() - skyAt > 900000) weather().then(() => paint()); }
+    yolAl(once);
+  });
+  function yolAl(once) {
+    if (surus.suruyor) {
+      if (!once) { remind(true); clearTimeout(skyCheck); skyCheck = setTimeout(watchSky, 60000); keep(); }
+      if (surus.hiz !== undefined) { if (!izDeneme) log.tick({ speed: surus.hiz }); const m = road.tick(surus.hiz); if (m) tell('Mola zamanı', m); }
+    }
+    yolculuk(seyir()); kural.tick(); paint(); carScreen();
+  }
+  Phone.on('hizYok', k => { izHata = k; izde = false; paint(); });
+  Phone.on('perms', () => { if (yalin()) { izde = false; izHata = ''; izle(); } if ($('nasil').open) { const d = $('nList').querySelector('details[open]'); openHelp(d ? d.dataset.id : ''); } });
+  setInterval(() => { if (!yalin()) return; if (!inCar && !surus.suruyor) { if (log.trip) log.close(); yolculuk(false); } izle(); paint(); }, 3000);
+  $('dial').addEventListener('click', () => { if (yalin() && izHata) Phone.act(izHata === 'off' ? { type: 'permission', q: 'gps' } : { type: 'permission', q: 'location' }); });
+  function arabada() {
+    if (!yalin()) return;
+    izHata = ''; izle(); yolculuk(true); clearTimeout(skyCheck); skyCheck = setTimeout(watchSky, 60000);
+    setTimeout(() => { if (yalin() && inCar) greet(); }, 9000); setTimeout(cihazBak, 20000);
+  }
+  // Sonradan takılan cihazı kendim fark ederim, ama başkasının cihazına bağlanmamak için ilk seferinde sorarım.
+  function cihazBak() { if (yalin() && Phone.native && Phone.perms && Phone.perms().bt === true && !(guide && guide.open)) { Phone.devices(); Phone.scan(); } }
+  if (Phone.native) setTimeout(cihazBak, 12000);
+  async function cihazGordum() {
+    if (!yalin() || (guide && guide.open) || document.querySelector('dialog[open]') || brain.ask || busy || talking || listening || inCall || ringing) return;
+    const S = store.get('obdSor') || {}, carId = Phone.wake ? Phone.about().car : '', d = [...seen.values()].find(x => OBD.test(x.name) && !KARTLI(x) && x.id !== carId && !(Date.now() - (S[x.id] || 0) < 7 * 86400000));
+    if (!d) return;
+    store.set('obdSor', { ...S, [d.id]: Date.now() });
+    await say(`Yakında bir OBD2 cihazı görüyorum, adı ${d.name}. Senin cihazınsa bağlanayım mı?`);
+    if (!yalin() || brain.ask) return;
+    brain.ask = async () => { setTimeout(() => useDev(d), 300); return { say: 'Bağlanıyorum, kontak açık olsun.' }; }; brain.ask.open = true;
+    if (micOk && !document.hidden) startMic();
+  }
+  // Tarayıcıdaki deneme: gerçek olmadığı ekranda yazar.
+  function denemeSurusu(on) {
+    clearInterval(izDeneme); izDeneme = null; if (!on) { surus.sifirla(); return; }
+    let i = 0; izDeneme = setInterval(() => { if (!yalin()) { denemeSurusu(false); return; } i++; const once = surus.suruyor; surus.gel({ kmh: Math.max(0, 52 + 38 * Math.sin(i / 14) + 6 * Math.sin(i / 3)), acc: 5 }); yolAl(once); }, 1000);
+  }
 
   // Bakım hatırlatma: arabadayken söyler, değilken yalnızca bildirim bırakır.
   let remindAt = 0;
@@ -815,6 +904,7 @@
   function openYol() {
     const T = log.today(), box = $('yList'), now = Date.now(); box.textContent = '';
     $('yToday').textContent = T.n ? `Bugün ${(Math.round(T.km * 10) / 10).toLocaleString('tr-TR')} kilometre, ${sureYaz(T.ms)}.` : log.trips.length ? 'Bugün kayıtlı yolculuk yok.' : 'Henüz kayıtlı yolculuk yok. OBD2 cihazına bağlıyken sürdükçe kendim kaydederim.';
+    if (!T.n && !log.trips.length && yalin()) $('yToday').textContent = 'Henüz kayıtlı yolculuk yok. Konum izni açıkken sürdükçe kendim kaydederim.';
     log.trips.slice(0, 40).forEach(x => { const r = el('div', 'row'), t = new Date(x.start).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }); r.append(el('b', '', log.tripText(x)), el('small', '', `${gunYaz(x.start, now)} ${t}${x.hot !== null ? `, en yüksek motor sıcaklığı ${x.hot} derece` : ''}${x.codes.length ? ', arıza: ' + x.codes.join(', ') : ''}`)); box.append(r); });
     $('yol').showModal();
   }
@@ -933,7 +1023,7 @@
 
   const F = { make: 'rMake', model: 'rModel', year: 'rYear', note: 'rNote' };
   const form = () => Object.fromEntries(Object.entries(F).map(([k, id]) => [k, $(id).value.trim()]));
-  const repText = () => buildReport(form(), Phone.about(), trial, $('rBen').checked ? me.rapor() : '', kontrol.rapor());
+  const repText = () => buildReport(form(), { ...Phone.about(), kip: yalin() ? `OBD2 cihazı olmadan. Telefondan hız: ${izHata === 'denied' ? 'konum izni yok' : izHata === 'off' ? 'konum kapalı' : use.hiz ? 'geldi' : 'gelmedi'}` : '', use }, yalin() ? null : trial, $('rBen').checked ? me.rapor() : '', kontrol.rapor());
   $('rBen').onchange = () => { $('rText').textContent = repText(); };
   // Arabada yapılacak kontroller: sıradaki açık durur, işaretler rapora girer.
   function openKontrol(ac) {
@@ -959,7 +1049,7 @@
     if (state === 'connected' && !demo) saveTrial('');
     const f = store.get('form') || {};
     for (const k in F) $(F[k]).value = f[k] || '';
-    $('rMsg').textContent = trial ? '' : 'Bu telefonda henüz araca bağlanma denenmedi. Önce araçta dene, sonra gönder.';
+    $('rMsg').textContent = trial || yalin() ? '' : 'Bu telefonda henüz araca bağlanma denenmedi. Önce araçta dene, sonra gönder.';
     $('rBen').checked = false; $('rBenBox').hidden = !me.rapor();
     $('rText').textContent = repText();
     $('rep').showModal();
@@ -976,7 +1066,7 @@
   // "Hey asistan" ve arabaya binince açılma. Dinleme telefonun içinde yapılır.
   let wakeOn = !!Phone.wake && store.get('wake') === true, wakeRuns = false, wakeText = '', wakeBad = false, inCar = false;
   // Uygulama ekranda değilken yalnızca yolculuk sürüyorsa dinle.
-  function hold() { return wakeOn && !wakeBad && !inCall && (!document.hidden || inCar || state === 'connected' || state === 'connecting'); }
+  function hold() { return wakeOn && !wakeBad && !inCall && (!document.hidden || inCar || seyir() || state === 'connecting'); }
   function wakeSync() {
     if (!Phone.wake) return;
     const w = hold() && !ringing && !listening && !talking && !busy;
@@ -1025,8 +1115,8 @@
     if (rest && rest.trim().length > 2) { use.onego = (use.onego || 0) + 1; ask(rest.trim(), true, true); } else buyur();
   });
   if (Phone.wakeLevel) { const l = store.get('wakeLv'); $('wakeLv').value = l === null ? 1 : l; Phone.wakeLevel(+$('wakeLv').value); $('wakeLv').onchange = () => { store.set('wakeLv', +$('wakeLv').value); Phone.wakeLevel(+$('wakeLv').value); }; } else $('wakeLvRow').hidden = true;
-  Phone.on('carHere', () => { inCar = true; modBagla(); wakeSync(); auto([0, 8000, 20000, 40000]); });
-  Phone.on('carGone', () => { inCar = false; if (listening) stopMic(); chat.stop(); silence(); if (state !== 'off') disconnect(); wakeSync(); bitti(); });
+  Phone.on('carHere', () => { inCar = true; modBagla(); wakeSync(); arabada(); auto([0, 8000, 20000, 40000]); });
+  Phone.on('carGone', () => { inCar = false; if (yalin()) { surus.bitir(); log.close(); } setTimeout(izle, 0); if (listening) stopMic(); chat.stop(); silence(); if (state !== 'off') disconnect(); wakeSync(); bitti(); });
   if (Phone.wake) setInterval(wakeSync, 500);
 
   // Araba sesi: OBD2'den ayrı bağlantı, ayrı gösterilir.
@@ -1115,7 +1205,7 @@
     hear: f => { hearing = f; turn++; silence(); startMic(); }, hearStop: () => { hearing = null; if (listening) stopMic(); },
     scan: () => { guide.tell('Arıyorum, birkaç saniye sürer.', true); Phone.devices(); Phone.scan(); },
     devices: () => { const last = store.get('dev'), carId = Phone.wake ? Phone.about().car : ''; return [...seen.values()].filter(d => d.id !== carId && !KARTLI(d)).map(d => ({ ...d, now: last && last.id === d.id, best: OBD.test(d.name) })).sort((a, b) => b.best - a.best).filter((d, i, l) => d.best || !l[0].best).slice(0, 6); },
-    connected: () => state === 'connected' && !demo, connect: d => useDev(d),
+    connected: () => state === 'connected' && !demo, connect: d => useDev(d), cihazsiz: () => cihazsizAc(),
     cars: () => { const last = store.get('dev'); return [...seen.values()].filter(d => d.kind === 'classic' && !(last && last.id === d.id) && !OBD.test(d.name)); },
     setCar: id => { Phone.setCar(id); handsUi(); }, act: type => Phone.act({ type }), bt: () => Phone.btSettings(),
     wake: () => setWake(true), calls: () => Phone.calls(true, true)
@@ -1127,9 +1217,10 @@
   else {
     const a = Phone.about(), dev = store.get('dev');
     handsUi();
-    if (a.auto) { inCar = true; wakeSync(); modBagla(); }
+    if (a.auto) { inCar = true; wakeSync(); modBagla(); arabada(); }
     if (dev && dev.id) auto(a.auto ? [0, 8000, 20000, 40000] : [0, 5000]);
     else if (!store.get('kurulum')) openGuide();
+    else if (yalin()) write('it', 'Merhaba, ben araç asistanın. OBD2 cihazı olmadan çalışıyorum. Bir ışık yandıysa ya da ses duyuyorsan anlat.');
     else write('it', 'Merhaba, ben araç asistanın. OBD2 cihazını tak, yukarıdan bağlan.' + (Phone.wake ? ' Dokunmadan konuşmak için Menü\'den "Hey asistan"ı bir kez aç.' : ' Konuşmak için ortadaki mavi düğmeye bas.'));
   }
 }

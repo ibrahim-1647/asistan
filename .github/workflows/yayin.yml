@@ -26,7 +26,8 @@ jobs:
           node deneme/seslenme.deneme.js site deneme/soru.wav hayir & d=$!
           node deneme/yol.deneme.js site & e=$!
           node deneme/mesaj.deneme.js site & f=$!
-          wait $a && wait $b && wait $c && wait $d && wait $e && wait $f
+          node deneme/cihazsiz.deneme.js site & g=$!
+          wait $a && wait $b && wait $c && wait $d && wait $e && wait $f && wait $g
       - name: Yayınla
         run: |
           cd site && git init -q -b gh-pages && git add -A

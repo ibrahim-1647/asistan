@@ -44,6 +44,8 @@
     P.location = () => new Promise(r => { const t = setTimeout(() => r(null), 12000); once.location = d => { clearTimeout(t); r(d); }; N.location(); });
     // Park yeri için kesin konum; kabuk desteklemiyorsa yaklaşık konumla yetin.
     P.place = () => N.place ? new Promise(r => { const t = setTimeout(() => r(null), 30000); once.place = d => { clearTimeout(t); r(d); }; N.place(); }) : P.location();
+    // Cihazsız kullanım: telefonun hızı. Olaylar: hiz {kmh, acc}, hizYok 'denied' | 'off'. ask: izin yoksa sor.
+    if (N.track) P.track = (on, ask) => N.track(!!on, !!ask);
     P.perms = () => N.perms ? JSON.parse(N.perms()) : {};
     if (N.pickTo) P.pickTo = true;
     if (N.messageState && N.messageState() !== 'none') P.messages = { state: () => N.messageState(), on: v => N.messages(v), reply: N.replyMessage ? (id, t) => N.replyMessage(id, t) : null };

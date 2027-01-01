@@ -13,7 +13,7 @@
   const LET = { P: 'pe', C: 'ce', B: 'be', U: 'u', A: 'a', D: 'de', E: 'e', F: 'fe' };
   const digits = s => s.split('').map(d => +d ? B[+d] : d === '0' ? 'sıfır' : LET[d] || d).join(' ');
   const ABBR = [[/\bOBD ?-?2\b/gi, 'o be de iki'], [/\bABS\b/g, 'a be se'], [/\bESP\b/g, 'e se pe'], [/\bLPG\b/g, 'le pe ge'], [/\bDPF\b/g, 'de pe fe'], [/\bEGR\b/g, 'e ge re'], [/\bSMS\b/g, 'se me se'], [/\bvb\./g, 've benzeri'], [/\bvs\./g, 've saire'], [/\bör\./gi, 'örneğin']];
-  const UNIT = [[/°\s?C\b|°/g, ' derece'], [/\bkm\/(sa|h|s)\b/gi, 'kilometre'], [/(\d)\s?km\b/gi, '$1 kilometre'], [/(\d)\s?(lt|L)\b/g, '$1 litre'], [/(\d)\s?V\b/g, '$1 volt'], [/(\d)\s?(TL|₺)/g, '$1 lira'], [/₺\s?(\d[\d.,]*)/g, '$1 lira'], [/(\d)\s?dk\b/g, '$1 dakika'], [/(\d)\s?sn\b/g, '$1 saniye'], [/(\d)\s?kg\b/g, '$1 kilo'], [/(\d)\s?(cm)\b/g, '$1 santim'], [/(\d)\s?m\b/g, '$1 metre']];
+  const UNIT = [[/°\s?C(?![\wçğıöşüÇĞİÖŞÜ])|°/g, ' derece'], [/\bkm\/(sa|h|s)(?![\wçğıöşüÇĞİÖŞÜ])/gi, 'kilometre'], [/(\d)\s?km(?![\wçğıöşüÇĞİÖŞÜ])/gi, '$1 kilometre'], [/(\d)\s?(lt|L)(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 litre'], [/(\d)\s?V(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 volt'], [/(\d)\s?(TL|₺)/g, '$1 lira'], [/₺\s?(\d[\d.,]*)/g, '$1 lira'], [/(\d)\s?dk(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 dakika'], [/(\d)\s?sn(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 saniye'], [/(\d)\s?kg(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 kilo'], [/(\d)\s?(cm)(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 santim'], [/(\d)\s?m(?![\wçğıöşüÇĞİÖŞÜ])/g, '$1 metre']];
   function sayable(t) {
     let s = ' ' + t + ' ';
     s = s.replace(/\b([PCBU])([0-3][0-9A-F]{3})\b/g, (m, l, d) => LET[l] + ' ' + digits(d));
