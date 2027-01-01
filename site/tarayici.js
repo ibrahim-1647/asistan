@@ -115,7 +115,9 @@
     clearTimeout(note.tm); if (ms) note.tm = setTimeout(() => { n.hidden = true; if (n.hidePopover) n.hidePopover(); }, ms);
   }
   const script = src => new Promise((ok, no) => { const e = document.createElement('script'); e.src = src; e.onload = ok; e.onerror = () => no(new Error(src)); document.head.append(e); });
-  async function prepare() {
+  let loading = null;
+  const prepare = () => loading || (loading = load().finally(() => { loading = null; }));
+  async function load() {
     state = 'loading';
     note('Konuşmanı anlamayı öğreniyorum. Bir kez yaklaşık 35 MB iner, birkaç dakika sürebilir.');
     try {
@@ -148,6 +150,42 @@
     wait(12000);
   }
 
+  // "Hey asistan": aynı ses tanıma, yalnızca bu sözü bekler. Benzer sözler ayrıca sayılır ki onlarla yanlış uyanmasın.
+  const LIKE = ['hey', 'asistan', 'sistem', 'hey sistem', 'hasan', 'hey hasan', 'arkadaşlar', 'hey arkadaşlar', 'istasyon', 'istasyonda', 'hastane', 'hastaneye', 'hayır', 'istemiyorum', 'pakistan', 'destan', 'resmi', 'haydi', 'millet', 'hey millet', 'asistanım', 'asistanın', 'asistanı', 'bir asistan', 'bu asistan'];
+  let watch = null;
+  const wakeSay = (kind, text) => emit('wakeState', { kind, text });
+  async function wake(on) {
+    if (watch) { const w = watch; watch = null; w(); }
+    if (!on) return;
+    let over = false, stream, node, src, rec, touch;
+    const close = watch = () => { over = true; if (touch) removeEventListener('pointerdown', touch); if (node) { node.onaudioprocess = null; node.disconnect(); src.disconnect(); } if (stream) stream.getTracks().forEach(t => t.stop()); if (rec) rec.remove(); };
+    const fail = t => { if (over) return; close(); watch = null; wakeSay('error', t); };
+    if (!ctx) ctx = new (g.AudioContext || g.webkitAudioContext)();
+    if (!model) { wakeSay('wait', 'Türkçe ses modeli iniyor'); await prepare(); if (over) return; if (!model) { fail('Ses modeli inemedi. İnterneti kontrol edip tekrar aç.'); return; } }
+    ctx.resume();
+    if (ctx.state !== 'running') { // iPhone, sayfa açılınca ekrana dokunulmadan dinletmez
+      wakeSay('wait', 'Başlamam için ekrana bir kez dokun');
+      await new Promise(r => { touch = () => ctx.resume().then(r, r); addEventListener('pointerdown', touch); ctx.addEventListener('statechange', () => { if (ctx.state === 'running') r(); }); });
+      removeEventListener('pointerdown', touch); touch = null;
+      if (over) return;
+    }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
+    catch (e) { fail('Mikrofon izni yok. Tarayıcının mikrofon iznini aç.'); return; }
+    if (over) { stream.getTracks().forEach(t => t.stop()); return; }
+    rec = new model.KaldiRecognizer(ctx.sampleRate, JSON.stringify(['hey asistan', ...LIKE, '[unk]']));
+    rec.setWords(true);
+    rec.on('result', m => {
+      const r = m.result;
+      if (over || !/(^| )hey asistan( |$)/.test(r.text) || !(r.result || []).some(w => w.word === 'asistan' && w.conf >= 0.9)) return;
+      close(); watch = null; emit('wake');
+    });
+    src = ctx.createMediaStreamSource(stream);
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = e => { if (!over) rec.acceptWaveform(e.inputBuffer); };
+    src.connect(node); node.connect(ctx.destination);
+    wakeSay('on', 'Dinliyor');
+  }
+
   const go = u => { if (!g.open(u, '_blank')) location.href = u; };
   function act(j) {
     const a = JSON.parse(j), q = encodeURIComponent(a.q || '');
@@ -175,6 +213,7 @@
     setKey(k) { try { if (k) localStorage.setItem('sohbetAnahtari', k); else localStorage.removeItem('sohbetAnahtari'); } catch (e) { /* gizli pencere */ } },
     about() { const m = /iPhone OS ([\d_]+)/.exec(navigator.userAgent); return JSON.stringify({ phone: m ? 'iPhone, iOS ' + m[1].replace(/_/g, '.') : 'Tarayıcı', app: 'internet sayfası' }); }
   };
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia && g.WebAssembly) g.WebBridge.wake = on => { wake(on); };
   if (site && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); // arabada internet yokken de açılsın
 
   // Bluetooth'u olmayan tarayıcı (Safari, Chrome): hangi uygulamayla açılacağını anlat.

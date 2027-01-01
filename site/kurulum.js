@@ -18,11 +18,11 @@
       this.a = app; this.at = 0; this.msg = ''; this.busy = false;
       const P = app.phone;
       this.steps = [
-        { id: 'ses', pic: 'ses', t: 'Merhaba, tanışalım', p: 'Birkaç dakikada her şeyi birlikte kuracağız.' + (app.voices().length ? ' Önce sesimi seç.' : ''), say: () => `Merhaba, ben ${app.voiceName() ? app.voiceName() + ', senin ' : ''}araç asistanın. Birlikte kısa bir kurulum yapacağız.${app.voices().length ? ' Önce sesimi seç.' : ''}`, on: () => true, draw: b => this.voices(b), done: () => true },
+        { id: 'ses', pic: 'ses', t: 'Merhaba, tanışalım', p: 'Birkaç dakikada her şeyi birlikte kuracağız.' + (app.voices().length ? ' Önce sesimi seç.' : ''), say: () => `Merhaba, ben ${app.voiceName() ? app.voiceName() + ', senin ' : ''}araç asistanın. Birlikte kısa bir kurulum yapacağız.${app.voices().length ? ' Önce sesimi seç.' : ''}`, on: () => true, draw: b => this.voices(b), done: () => { const v = app.away(); return !v || v.kind === 'get'; } },
         { id: 'mik', pic: 'mik', t: 'Seni duyayım', p: 'Düğmeye bas, mikrofon izni ver ve "merhaba" de.', say: 'Şimdi seni duymam lazım. Düğmeye bas, izin ver ve merhaba de.', on: () => !(g.WebBridge && !g.WebBridge.hears), act: ['Mikrofonu dene', () => this.hear()], done: () => app.get('mikTamam') === true },
         { id: 'obd', pic: 'obd', t: 'OBD2 cihazını tak', p: 'Girişi genelde direksiyonun altında, dizine yakın bir yerdedir. Cihazı tak, kontağı aç, sonra ara.' + (P.ios ? ' Cihaz Bluetooth LE olmalı.' : ''), say: 'OBD 2 cihazını direksiyonun altındaki girişe tak, kontağı aç ve düğmeye bas. Yanında değilse sonra da yapabilirsin.', on: () => !!P.scan, act: ['Cihazı ara', () => app.scan()], draw: b => this.devs(b), done: () => app.connected() || !!app.get('dev') },
-        { id: 'araba', pic: 'araba', t: 'Arabanı tanıt', p: 'Listeden arabanın Bluetooth\'unu seç. Arabaya binince kendiliğimden açılırım, sesim de hoparlörden gelir. Listede yoksa önce telefonu arabaya eşleştir.', say: 'Listeden arabanın Bluetooth adını seç. Sonra arabaya her bindiğinde kendiliğimden açılırım.', on: () => !!P.wake, draw: b => this.cars(b), done: () => { const I = app.about(); return !!I.car && I.overlay; } },
-        { id: 'hey', pic: 'hey', t: 'Dokunmadan konuş', p: '"Hey asistan" deyince seni dinlerim. Bunun için bir kez 35 MB ses dosyası iner. Beklerken sesin telefondan çıkmaz.', say: 'Hey asistan deyince seni dinlememi istersen bunu aç.', on: () => !!P.wake, act: ['"Hey asistan"ı aç', () => app.wake()], done: () => app.get('wake') === true },
+        { id: 'araba', pic: 'araba', t: 'Arabanı tanıt', p: 'Listeden arabanın Bluetooth\'unu seç. Arabaya binince kendiliğimden açılırım, sesim de hoparlörden gelir. Listede yoksa önce telefonu arabaya eşleştir.', say: 'Listeden arabanın Bluetooth adını seç. Sonra arabaya her bindiğinde kendiliğimden açılırım.', on: () => !!P.setCar, draw: b => this.cars(b), done: () => { const I = app.about(); return !!I.car && I.overlay; } },
+        { id: 'hey', pic: 'hey', t: 'Dokunmadan konuş', p: '"Hey asistan" deyince seni dinlerim. ' + (P.ios ? '' : 'Bunun için bir kez 35 MB ses dosyası iner. ') + 'Beklerken sesin telefondan çıkmaz.', say: 'Hey asistan deyince seni dinlememi istersen bunu aç.', on: () => !!P.wake, act: ['"Hey asistan"ı aç', () => app.wake()], done: () => app.get('wake') === true },
         { id: 'tel', pic: 'tel', t: 'Telefonuna bakayım', p: 'Telefon çalınca arayanı söylerim. "Aç" ya da "meşgule at" demen yeter. Numaralar telefondan çıkmaz.', say: 'Telefonun çalınca kimin aradığını söyleyeyim mi? Aç ya da meşgule at demen yeter.', on: () => !!P.calls, act: ['Aramaları sesle yönet', () => app.calls()], done: () => app.get('calls') === true },
         { id: 'son', pic: 'son', t: 'Hazırız', p: '', say: 'Her şey hazır. Bana arabandaki bir sesi, bir ışığı ya da arızayı sorabilirsin. İyi yolculuklar.', on: () => true, draw: b => this.summary(b), done: () => true }
       ].filter(s => s.on());
@@ -38,6 +38,14 @@
     /** Geri tuşu: ilk adımda rehberi kapatır. */
     back() { if (this.at) this.step(-1); else this.a.$('setup').close(); }
     tell(t, busy) { this.msg = t; this.busy = !!busy; this.show(); }
+    /** Doğal sesin durumu değişti. Yüzde ilerlerken ekranı baştan çizme, dokunuş kaybolmasın. */
+    voiceState(d) {
+      const p = this.a.$('suVoice'), was = this.voice; this.voice = d.kind;
+      if (!this.open) return;
+      if (d.kind === 'get' && was === 'get' && p) p.textContent = d.text;
+      else this.show(d.kind === 'ready' && this.came && this.steps[this.at].id === 'ses');
+      this.came = d.kind === 'get' || (this.came && d.kind === 'loading');
+    }
     refresh() { if (this.open) this.show(); }
 
     show(speak) {
@@ -58,7 +66,11 @@
       const L = this.a.voices(); box.className = 'pick two';
       if (!L.length) box.append(this.a.el('p', '', 'Telefonunun Türkçe sesiyle konuşacağım.'));
       if (this.a.preparing()) { const p = this.a.el('p', 'wide', 'Sesim ilk açılışta hazırlanıyor, birkaç saniye sürer.'); box.append(p); }
-      L.forEach(([id, n, sub, on]) => this.pick(box, n, sub, on, () => { this.a.pickVoice(id); this.show(true); }));
+      L.forEach(([id, n, sub, on]) => this.pick(box, n, sub, on, () => { this.a.pickVoice(id); this.show(!this.a.away()); }));
+      const v = this.a.away(); if (!v || !L.length) return;
+      const p = this.a.el('p', 'wide', v.text); p.id = 'suVoice'; box.append(p);
+      if (v.kind !== 'get') { const b = this.a.el('button', 'go wide', v.kind === 'fail' ? 'Tekrar dene' : 'Doğal sesi indir'); b.type = 'button'; b.onclick = () => this.a.getVoice(); box.append(b); }
+      box.append(this.a.el('p', 'wide', v.kind === 'get' ? 'Sen devam et, inene kadar telefonun sesiyle konuşurum.' : 'Kablosuz ağ önerilir. İnene kadar telefonun sesiyle konuşurum.'));
     }
     devs(box) {
       box.className = 'pick';

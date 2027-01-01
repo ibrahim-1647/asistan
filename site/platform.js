@@ -25,7 +25,7 @@
       };
       P.hush = () => { N.hush(); drop(); if (done) done(); };
       P.voices = () => JSON.parse(N.voices()); P.pickVoice = n => N.pickVoice(n); P.patience = ms => N.patience(ms);
-      if (N.localVoice) { P.localVoice = v => N.localVoice(v); }
+      if (N.localVoice) { P.localVoice = v => N.localVoice(v); if (N.voiceGet) P.voiceGet = () => N.voiceGet(); }
       if (N.calls) { P.calls = (on, ask) => N.calls(on, !!ask); P.answer = yes => N.answerCall(yes); }
     }
     P.notify = (t, x, urgent) => N.notify(t, x, !!urgent);
@@ -36,7 +36,8 @@
     P.btSettings = () => N.btSettings();
     P.keep = (on, mic) => N.keep(on, !!mic);
     P.about = () => N.about ? JSON.parse(N.about()) : { phone: /iPhone OS ([\d_]+)/.exec(navigator.userAgent) ? 'iPhone, iOS ' + RegExp.$1.replace(/_/g, '.') : 'iPhone', app: 'iPhone sürümü' };
-    if (N.wake) { P.wake = on => N.wake(on); P.setCar = id => N.setCar(id); }
+    if (N.wake) { P.wake = on => N.wake(on); if (N.wakeLevel) P.wakeLevel = l => N.wakeLevel(l); if (N.setCar) P.setCar = id => N.setCar(id);
+      P.wakeNote = g.WebBridge ? 'Yalnızca bu sayfa ekranda açıkken dinler, ses telefonun içinde kalır. İlk açılışta 37 MB ses modeli bir kez iner.' : g.IosBridge ? 'Beklerken sesin telefonun içinde kalır. "Buyur" dedikten sonra söylediğini iPhone\'un ses tanıması yazıya çevirir, bunun için Apple\'a gidebilir.' : ''; }
     if (N.sound) { P.sound = () => JSON.parse(N.sound()); P.voice = (r, l) => N.voice(r, l); }
     P.has = (kind, name) => new Promise(r => { once.found = d => r(d); N.find(kind, name); });
     P.key = { get: () => N.getKey() || null, set: k => N.setKey(k || '') };

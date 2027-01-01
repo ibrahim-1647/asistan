@@ -22,7 +22,9 @@ jobs:
           npm i --no-save --silent playwright && npx playwright install --with-deps chromium > /dev/null
           node deneme/tarayici.deneme.js site & a=$!
           node deneme/mikrofon.deneme.js site & b=$!
-          wait $a && wait $b
+          node deneme/seslenme.deneme.js site deneme/seslenme.wav evet & c=$!
+          node deneme/seslenme.deneme.js site deneme/soru.wav hayir & d=$!
+          wait $a && wait $b && wait $c && wait $d
       - name: Yayınla
         run: |
           cd site && git init -q -b gh-pages && git add -A

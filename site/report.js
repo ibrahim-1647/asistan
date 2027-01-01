@@ -31,7 +31,7 @@
       }
       L.push(`Yeniden bağlanma: ${use.back || 0} kez`);
     }
-    L.push('', `Ses: ${use.heard || 0} kez anladı, ${use.silent || 0} kez duyamadı. "Hey asistan": ${use.woke || 0} kez uyandı${use.wakeErr ? ', hata: ' + use.wakeErr : ''}`);
+    L.push('', `Ses: ${use.heard || 0} kez anladı, ${use.silent || 0} kez duyamadı. "Hey asistan": ${use.woke || 0} kez uyandı${use.onego ? `, ${use.onego} kez sözün devamını da duydu` : ''}${use.wakeErr ? ', hata: ' + use.wakeErr : ''}`);
     if (use.natural || use.naturalErr) L.push(`Doğal ses: ${use.natural || 0} kez konuştu${use.naturalErr ? ', son hata: ' + use.naturalErr : ''}`);
     if (use.local) L.push('Telefonun içindeki ses: ' + use.local);
     if (use.calls) L.push(`Gelen arama: ${use.calls} kez, sesle yönetilen ${use.callOk || 0}`);

@@ -26,6 +26,7 @@ Yapabildiklerin:
     ['muzik_kontrol', 'Telefonda çalan müziği yönetir. Belirli bir şarkı istenirse sarki_cal kullan.', S({ islem: { type: 'string', enum: ['play', 'pause', 'next', 'prev'] } })],
     ['sarki_cal', 'Şarkı, sanatçı ya da türü müzik uygulamasında arayıp çalar.', S({ sorgu: str('Örnek: Tarkan Kuzu Kuzu') })],
     ['ses_ayarla', 'Telefonun ses düzeyini değiştirir.', S({ yon: { type: 'string', enum: ['ac', 'kis'] } })],
+    ['konusma_sesi', 'Senin konuşma sesini değiştirir. Sürücü kadın ya da erkek sesi isteyince kullan.', S({ cinsiyet: { type: 'string', enum: ['kadin', 'erkek'] } })],
     ['yol_tarifi', 'Verilen yere yol tarifi başlatır.', S({ hedef: str('Adres ya da yer adı. Ev için Ev, iş için İş') })],
     ['haritada_ara', 'Yakındaki yerleri haritada gösterir: benzin istasyonu, servis, otopark, lokanta.', S({ sorgu: str('Aranan yer türü') })],
     ['kisi_ara', 'Rehberdeki kişiyi bulur. Uygulama sürücüden sesli onay alınca aramayı başlatır, sen ayrıca onay sorma.', S({ ad: str('Rehberdeki ad') })],

@@ -11,6 +11,21 @@
     if (/\b(ac|acar misin|acalim|aciyorum|acabilirsin|cevapla|yanitla|bagla|kabul( et)?|evet|olur|tamam|alo|konusayim|konusacagim)\b/.test(p)) return 'answer';
     return null;
   }
+  // "Erkek sesi istiyorum", "Emre konuşsun", "sesini değiştir": {who: 'kadin'|'erkek'} | {name} | {ask: true}
+  const NAMES = 'elif|emre|defne|kaan|zeynep|mert|ada|deniz|derya|baris';
+  function voiceIntent(p) {
+    const n = new RegExp(`\\b(${NAMES}) ?(?:n?in )?(?:ses\\w*|konussun|olsun|gelsin|sec)\\b|\\b(${NAMES}) ?\\w{0,3} (?:sec|gec|degis)\\w*`).exec(p);
+    if (n && !/\b(ara|cal|ac|git|muzi\w*|sarki\w*|neden|nerede|nereden)\b/.test(p)) return { name: n[1] || n[2] };
+    if (/\b(muzi|sarki|ariza|motor|telefon|geliyor|cikiyor|duyuyor)\w*|\b(ara|cal)\b/.test(p)) return null;
+    const talk = /\bses|konus|asistan|\b(ol|olsun|olarak|istiyorum|isterim|sec|gec|degis|degistir|yap)\b/.test(p);
+    const l = [...p.matchAll(/\b(erkek|adam|bay|kadin|bayan|kiz)\b(?! mi\b)/g)].pop();
+    if (l && (talk || p === l[1])) {
+      const man = /erkek|adam|^bay$/.test(l[1]), not = /istemiyorum|olmasin|yerine|degil|sevmedim|begenmedim/.test(p.slice(l.index));
+      return p === l[1] ? { who: man ? 'erkek' : 'kadin', bare: true } : { who: man !== not ? 'erkek' : 'kadin' };
+    }
+    if (/\b(sesini|sesi|sesin) (degis|baska)|(baska|farkli|diger|oteki) (bir )?ses/.test(p)) return { ask: true };
+    return null;
+  }
   function number(p) {
     const d = /\b(\d{1,3})\b/.exec(p);
     if (d) return +d[1];
@@ -38,6 +53,9 @@
     quick(text) {
       const p = plain(text);
       if (this.ask || !p) return true;
+      const v = this.ctx.setVoice && voiceIntent(p);
+      if (v && (!v.bare || this.wantVoice)) return true;
+      if (this.ctx.log && /degistirdim|yaptirdim|degisti\b|bitiyor|yaz\b|kilometrede|ne zaman|kaldi|kac (km|kilometre)|yolculu|gecmis/.test(p) && this.ctx.log.peek(p)) return true;
       if (/^(sus|dur|yeter|tamam|kapat|sessiz ol|gorusuruz|konusmayi bitir)$/.test(p)) return true;
       if (/tekrar (et|soyle)|bir daha soyle/.test(p)) return true;
       if (/\b(ariza|hata)\w*\b.*\b(sil|temizle)/.test(p)) return true; // silme onayı hep burada kalır
@@ -59,11 +77,19 @@
 
       if (this.ask) {
         const ask = this.ask; this.ask = null;
-        if (has(/\b(evet|onayliyorum|tamam|olur|sil|ara|baslat)\b/) && !has(/\b(hayir|iptal|silme|arama|vazgec\w*)\b/)) return ask();
-        if (has(/\b(hayir|iptal|vazgec\w*|silme|arama|yok|istemiyorum)\b/)) return { say: 'Tamam, iptal ettim.' };
+        if (has(/\b(evet|onayliyorum|tamam|olur|sil|ara|baslat|yaz)\b/) && !has(/\b(hayir|iptal|silme|arama|yazma|vazgec\w*)\b/)) return ask();
+        if (has(/\b(hayir|iptal|vazgec\w*|silme|arama|yazma|yok|istemiyorum)\b/)) return { say: 'Tamam, iptal ettim.' };
       }
       if (has(/^(sus|dur|yeter|tamam|kapat|sessiz ol|gorusuruz|konusmayi bitir)$/)) return { say: '', end: true };
       if (has(/tekrar (et|soyle)|bir daha soyle|ne dedin/)) return { say: this.last || 'Henüz bir şey söylemedim.', keep: true };
+
+      // Araç defteri: bakım tarihleri, yolculuk, arıza geçmişi
+      const note = this.ctx.log && this.ctx.log.talk(p);
+      if (note && note.ask) { this.ask = async () => note.yes(); return { say: note.ask, listen: true }; }
+      if (note) return note;
+      const wanted = this.wantVoice, v = this.ctx.setVoice && voiceIntent(p); this.wantVoice = false;
+      if (v && v.ask) { this.wantVoice = true; return { say: 'Kadın sesi mi olsun, erkek sesi mi?', listen: true }; }
+      if (v && (!v.bare || wanted)) return { say: this.ctx.setVoice(v) };
 
       // Arıza ve bakım
       if (has(/\b(ariza|hata|check|motor isig|motor lamba)/) && has(/\b(sil|temizle|sondur)/)) return this.clear();
@@ -236,5 +262,5 @@
     const m = /^(?:beni )?(.+?)['’]?(?:y|n)?(?:a|e) (?:git|götür|gidelim|gidiyoruz|yol tarifi|navigasyon)/i.exec(t);
     return m && m[1].length > 2 ? m[1].trim() : null;
   }
-  Object.assign(g, { Brain, faultSpeech, climateAdvice: climate, callIntent, plainTr: plain });
+  Object.assign(g, { Brain, faultSpeech, climateAdvice: climate, callIntent, voiceIntent, plainTr: plain });
 })(typeof window !== 'undefined' ? window : globalThis);

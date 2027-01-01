@@ -40,6 +40,7 @@
     <h2>Arızalar</h2>
     <div id="faults"></div>
     <button type="button" id="rescan" class="wide">Arızalara yeniden bak</button>
+    <div id="past"></div>
   </section>
   <section class="page" id="p-talk" aria-label="Sohbet">
     <div id="log" aria-live="polite"></div>
@@ -98,6 +99,7 @@
   <h2>Dokunmadan konuş</h2>
   <label class="check"><input type="checkbox" id="wakeOpt"> "Hey asistan" deyince dinle</label>
   <p id="wakeState" class="fine"></p>
+  <label id="wakeLvRow">Ne kadar kolay uyansın <select id="wakeLv"><option value="2">Kolay, seni duymuyorsa</option><option value="1">Orta</option><option value="0">Zor, kendi kendine uyanıyorsa</option></select></label>
   <label class="check"><input type="checkbox" id="auto"> Cevaptan sonra beni dinlemeye devam et</label>
 </dialog>
 <dialog id="ears">
@@ -108,6 +110,7 @@
 <dialog id="voice">
   <h2>Asistanın sesi</h2>
   <p id="vHelp"></p>
+  <button type="button" id="vGet" class="go" hidden></button>
   <div class="pick two" id="vList"></div>
   <button type="button" id="vKey" class="go" hidden>Sohbeti ve doğal sesi aç</button>
   <label>Konuşma hızı <select id="vRate"><option value="0.7">Çok yavaş</option><option value="0.85">Yavaş</option><option value="1">Hızlı</option></select></label>
@@ -116,6 +119,19 @@
   <h3>Ses kaynağı</h3>
   <div class="pick" id="vKind"></div>
   <button type="button" id="vMore">Telefonun Türkçe ses paketini aç</button>
+</dialog>
+<dialog id="bakim">
+  <h2>Bakım takvimi</h2>
+  <p>Zamanı yaklaşınca söylerim. "Yağı değiştirdim" ya da "Muayenem 15 Mart'ta bitiyor" diyerek de yazdırabilirsin.</p>
+  <label>Aracın kilometresi <input id="bKm" inputmode="numeric" autocomplete="off" placeholder="Göstergedeki sayı"></label>
+  <p id="bKmHelp" class="fine"></p>
+  <div id="bList"></div>
+</dialog>
+<dialog id="yol">
+  <h2>Yolculuklar</h2>
+  <p id="yToday"></p>
+  <div id="yList"></div>
+  <p class="fine">Kilometre aracın hızından hesaplanır, yaklaşıktır. Konumun kaydedilmez ve kayıtlar telefondan çıkmaz.</p>
 </dialog>
 <dialog id="calls">
   <h2>Gelen aramalar</h2>
@@ -154,6 +170,6 @@
   <p id="rMsg" role="status"></p>
   <button type="button" id="rSend" class="go">Raporu paylaş</button>
 </dialog>
-<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="brain.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="report.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
+<script src="dtc.js"></script><script src="obd.js"></script><script src="oku.js"></script><script src="bilgi.js"></script><script src="defter.js"></script><script src="brain.js"></script><script src="chat.js"></script><script src="voice.js"></script><script src="report.js"></script><script src="tarayici.js"></script><script src="platform.js"></script><script src="kurulum.js"></script><script src="app.js"></script>
 </body>
 </html>
